@@ -2,7 +2,19 @@
 # clones and files of Darwin, none of which belongs in the repository. Nothing is tracked unless it
 # is named here.
 /*
+!/AGENTS.md
+!/REFS.md
+!/.claude/
+!/zerotool/
+/zerotool/target/
 !/hakios-metal/
+
+# galaxy-s6 port: secrets, the tracker CLI and its offline queue never belong in git
+.env
+.env.*
+cli.mjs
+TRACKER_QUEUE.md
+logs/
 !/mali-metal/
 *.ipsw
 !/.gitignore
