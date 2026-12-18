@@ -1,0 +1,9 @@
+[package]
+name = "zerotool"
+version = "0.1.0"
+edition = "2021"
+description = "Galaxy S6 (zeroflte) port debug CLI: one entry point over op10tool (iOSPlus10 USB boot) and oneios-tool (OneiOS hosted adb boot)"
+license = "MIT"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
