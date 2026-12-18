@@ -156,6 +156,7 @@ __pycache__/
 !/socs/zuma/
 !/socs/zumapro/
 !/socs/exynos9810/
+!/socs/exynos7420/
 /devices/*
 !/devices/manifest.conf
 !/devices/README.md

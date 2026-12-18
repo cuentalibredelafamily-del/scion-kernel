@@ -31,6 +31,7 @@ Devices whose port began in another project and was brought into Scion with its 
 | SoC | What | |
 |---|---|---|
 | `exynos2100` | Samsung Exynos 2100 (S5E9840) | `socs/exynos2100/` |
+| `exynos7420` | Samsung Exynos 7420 (S5E7420) | `socs/exynos7420/` |
 | `exynos850` | Samsung Exynos 850 (S5E3830) | `socs/exynos850/` |
 | `exynos8895` | Samsung Exynos 8895 (S5E8895) | `socs/exynos8895/` |
 | `exynos9810` | Samsung Exynos 9810 (S5E9810) | `socs/exynos9810/` |

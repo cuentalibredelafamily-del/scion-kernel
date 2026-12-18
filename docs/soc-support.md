@@ -47,6 +47,7 @@ table. Cells that are not `built` are not stubbed: the driver is off in the SoC'
 | SoC | cpu | acpm | gic | timer | uart | ufs | usb | dpu | gpu | mfc | usi | pmic | wdt |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `exynos2100` | needs code | table only, 6/6, built | table only | table only | table only | table only, 5/7 | needs code | different IP | needs code | needs code | table only, built | unknown | table only |
+| `exynos7420` | different IP | different IP | table only | table only | table only | table only, 5/7 | needs code | different IP | needs code | needs code | different IP | different IP | table only |
 | `exynos850` | needs code | unknown | table only | table only | table only | different IP | needs code | unknown | needs code | unknown | needs code | unknown | table only |
 | `exynos8895` | different IP | table only, 5/6 | table only | table only | table only | table only, 7/7, built | needs code | needs code | needs code | needs code | table only, built | unknown | table only |
 | `exynos9810` | runs | runs | runs | runs | table only | runs | runs | runs | runs | runs | runs | runs | runs |
@@ -79,6 +80,30 @@ table. Cells that are not `built` are not stubbed: the driver is off in the SoC'
 
 - B: GoRhanHee/android_kernel_samsung_exynos2100_o1s@5fdc9b765eb3 arch/arm64/boot/dts/exynos/exynos2100.dts
 - D: same tree, drivers/video/fbdev/exynos/dpu30/cal_2100/regs-decon.h
+
+### `exynos7420`: Samsung Exynos 7420 (S5E7420), Mali-T760 MP8 (Midgard v5, Panfrost)
+
+| Block | State | Source | Why |
+|---|---|---|---|
+| cpu | different | B | A57 and A53 are ARMv8.0; the kernel keeps to cores with the A11's 8.2 (socs/exynos9810/configs/exynos9810.config) |
+| acpm | different | M | APM mailbox 0x11240000 and SRAM 0x11200000, another protocol from the 9810's ACPM |
+| gic | table | B | GIC-400 |
+| timer | table | B | architected, 24 MHz |
+| uart | table | B | Samsung UART; the console is serial_1 at 0x14C20000 |
+| ufs | table | B | same UFSHCI and vendor registers; the coherency word and its bits not found in the tree |
+| usb | code | B | DWC3 at 0x15400000; PHY at 0x15500000 and 0x15530000, a CAL the 9810 driver does not speak |
+| dpu | different | B | exynos5-decon_driver with VPP, no DPP or IDMA node: another display pipeline |
+| gpu | code | B | Mali-T760 MP8, Midgard v5; the DT names only arm,mali, and hakios.mali.c's 9810 PLL, PMU and rail are not this SoC's |
+| mfc | code | B | samsung,mfc-v6; firmware, PMU and CMU |
+| usi | different | B | no USI node: HSI2C and SPI are separate blocks |
+| pmic | different | Z | S2MPS15 on HSI2C, not the S2MPS18 over ACPM the 9810 driver speaks |
+| wdt | table | B | samsung,s3c2410-wdt, one at 0x10020000 |
+
+- B: Exynos7420/android_kernel_samsung_exynos7420@31cf7c958143 arch/arm64/boot/dts/exynos7420.dtsi
+- Z: same tree, arch/arm64/boot/dts/exynos7420-zero_common.dtsi
+- F: same tree, arch/arm64/boot/dts/exynos7420-zeroflte_eur_open_00.dts
+- M: same tree, arch/arm64/mach-exynos/include/mach/map.h and arch/arm64/plat-samsung/include/plat/cpu.h
+- S: same tree, drivers/trace/exynos-ss.c
 
 ### `exynos850`: Samsung Exynos 850 (S5E3830), Mali-G52 r1 (Bifrost, job manager)
 
@@ -279,11 +304,11 @@ is exactly that: `ACPM_SRAM_FIRST` is the 9810's measured value, assumed for its
 
 ## Findings that cross the table
 
-**GIC.** GIC-400 on the 8895, 9810, 9820, 990 and 850; GICv3 on the 2100, 2200 and all Tensors (device trees named in each
+**GIC.** GIC-400 on the 7420, 8895, 9810, 9820, 990 and 850; GICv3 on the 2100, 2200 and all Tensors (device trees named in each
 `soc.conf`). `osfmk/arm64/gic_v3_irq.c` already drives both, chosen by the loader's `gic_cpu`, so neither needs code.
 
-**CPU.** `socs/exynos9810/configs/exynos9810.config` keeps iOS to cores that implement what the A11 does (8.2). The 8895's A53s and
-M2s do not: their ARMv8.0 is from Arm's and the kernel's own descriptions, and whether iOS 16 runs on it has not been tried. Every
+**CPU.** `socs/exynos9810/configs/exynos9810.config` keeps iOS to cores that implement what the A11 does (8.2). The 7420's A57s and A53s, and the 8895's A53s and
+M2s, do not: their ARMv8.0 is from Arm's and the kernel's own descriptions, and whether iOS 16 runs on it has not been tried. Every
 later Exynos has A55s to boot on. The 9810's port took all eight cores only with `m3_prep` and `isa_floor`, so the other cluster
 types are code per SoC. Tensor G3 and G4 are ARMv9 (A510, A520, A715, A720, X3, X4): whether XNU 8796's assumptions hold on them is
 unknown. The 4 KB against 16 KB question is unknown too: the kernel's granule has been run on A55 and M3 alone. Core lists for the

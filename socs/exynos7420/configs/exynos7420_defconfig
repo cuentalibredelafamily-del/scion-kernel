@@ -1,0 +1,3 @@
+# The compile target of the Samsung Exynos 7420 (S5E7420): make exynos7420_defconfig kernel. Compile-tested at most; never booted.
+#include qemu_defconfig
+#include exynos7420.config
