@@ -62,7 +62,7 @@ if [ "$BUILDER" != dxb-ios ] && [ -d "$SRC" ] && grep -qF "# HakiOS drivers: mad
 	python3 tools/hakios-config.py kernel --tree "$SRC" || exit 1
 	python3 xnu/patches/display-handoff/apply.py "$SRC" || exit 1
 fi
-if [ "$BUILDER" != dxb-ios ] && [ -f "$SRC/bsd/vfs/vfs_subr.c" ]; then
+if [ "$BUILDER" != dxb-ios ] && [ -f "$SRC/bsd/vfs/vfs_subr.c" ] && [ -f tools/trace-vfs-switch-root.py ] && [ -f tools/trace-vfs-cache.py ]; then
 	python3 tools/trace-vfs-switch-root.py "$SRC" || exit 1
 	python3 tools/trace-vfs-cache.py "$SRC" || exit 1
 fi
