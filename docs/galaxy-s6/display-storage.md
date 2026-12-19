@@ -161,6 +161,17 @@ requirements for the real loader:
 - After the restore, RECOVERY hashes byte-for-byte to the backup
   (`95f9770e...`) and the phone boots its Pixel Experience normally
   (`boot_completed=1` verified over adb).
+- Probe v2 (entered by the physical Recovery combo, so no BCB is set;
+  its SWRESET reboot returned straight to Android) photographed the
+  S-Boot state: `VIDOUTCON0 = 0x01800000` (I80IF + LCD on), `TRIGCON`
+  already `0x2058`, window 0 enabled as ARGB8888 on DMA reading
+  `0xE2A00000` (exactly the boot window `hakios.exynos7420_decon.c`
+  expects), `DECON_UPDATE` idle, frame-id registers both single-digit,
+  the VG0 block reading all zeros (unpowered in the splash state: an
+  `fb_dpp` scaler cannot be assumed until its power domain is handled),
+  the empty ramdisk placed at `0x43000000` (0x1000), EL1 with MMU off,
+  Cortex-A53 (MIDR part D03). Values transcribed from the owner's photo;
+  only the clear digits are relied on.
 
 ## Checks
 
