@@ -138,6 +138,15 @@ jobs:
           fi
           cp hakios-kernel out/hakios-kernel-zeroflte
 
+      - name: "The Galaxy S6's stage-0 probe (xnuloader/sboot/zeroflte): bare-metal compile only"
+        # The first-light probe S-Boot would load as the RECOVERY kernel: compile it here (the packing into a
+        # recovery image happens host-side from the template, never in CI), and ship it in the artifact.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gcc-aarch64-linux-gnu
+          CROSS=aarch64-linux-gnu- sh xnuloader/sboot/zeroflte/build.sh
+          cp xnuloader/sboot/zeroflte/out/probe.Image out/probe-zeroflte.Image
+
       - name: Loader (xnuloader/build.sh)
         # identity.h comes from the device tree of the builder's own IPSW (xnuloader/mkidentity.sh);
         # CI fetches nothing of Apple's, so it builds with the placeholder (no Apple data). Under AVF
