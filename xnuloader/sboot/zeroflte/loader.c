@@ -162,9 +162,10 @@ static const char *payload_bad(const struct payload *p, uint64_t length)
     return 0;
 }
 
+extern char _start[], _image_end[];
+
 static int find_payload(uintptr_t fdt, uintptr_t *rs_out, uintptr_t *re_out)
 {
-    extern char _start[], _image_end[];
     uint64_t image_size = *(volatile uint64_t *)(uintptr_t)(_start + 16);
     uintptr_t rs = (uintptr_t)_image_end;
     uintptr_t re = (uintptr_t)_start + image_size;
