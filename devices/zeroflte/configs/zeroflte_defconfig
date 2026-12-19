@@ -1,0 +1,4 @@
+# HakiOS defconfig for the Samsung Galaxy S6 (zeroflte, Exynos 7420, devices/zeroflte). A compile target: nothing of it has booted (docs/galaxy-s6/display-storage.md).
+#include common_defconfig
+#include exynos7420.config
+#include zeroflte.config

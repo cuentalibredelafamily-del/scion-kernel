@@ -121,6 +121,22 @@ jobs:
             exit 1
           fi
 
+      - name: "The Galaxy S6's own kernel (zeroflte_defconfig): compile and link only, not booted"
+        # The 7420's display, panel and UFS drivers are built by no configuration but exynos7420's; the SoC-table
+        # builds above use QEMU's defconfig with the built blocks, this one is the device's own. Like the step
+        # above: a compile and link, nothing says it boots (there is no loader for this phone yet).
+        run: |
+          source ./xnu-env.sh
+          python3 tools/hakios-config.py defconfig zeroflte_defconfig > /dev/null
+          tools/make-kernel.sh -j"$(nproc)" > device-compile-zeroflte.log 2>&1 || true
+          if grep -q "make-kernel: built" device-compile-zeroflte.log; then
+            echo "zeroflte_defconfig: linked ($(grep -E '^#define HAKIOS_DRIVERS_COUNT' xnu-src/xnu-8796.121.2/bsd/dev/hakios.drivers.h | awk '{print $3}') drivers)"
+          else
+            grep -E ' error:|Undefined symbols|referenced from' device-compile-zeroflte.log | head -30
+            tail -15 device-compile-zeroflte.log
+            exit 1
+          fi
+
       - name: Loader (xnuloader/build.sh)
         # identity.h comes from the device tree of the builder's own IPSW (xnuloader/mkidentity.sh);
         # CI fetches nothing of Apple's, so it builds with the placeholder (no Apple data). Under AVF
@@ -138,6 +154,7 @@ jobs:
           path: |
             build.log
             device-compile-starlte.log
+            device-compile-zeroflte.log
             xnu-deps/*.log
           retention-days: 7
 
