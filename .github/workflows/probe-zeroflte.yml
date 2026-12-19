@@ -1,8 +1,9 @@
-# The Galaxy S6's stage-0 probe (xnuloader/sboot/zeroflte): bare-metal compile
-# only, as its own fast loop. The full xnu-linux workflow builds it too, as the
-# gate; this one exists so a probe change is checked in minutes, not after the
-# whole kernel. Artifact "probe-zeroflte": probe.Image (pack it host-side with
-# xnuloader/sboot/zeroflte/pack-boot.py against the backed-up RECOVERY template).
+﻿# The Galaxy S6's stage-0 probe + minimal XNU loader (xnuloader/sboot/zeroflte):
+# bare-metal compile only, as its own fast loop. The full xnu-linux workflow
+# builds the probe too, as the gate; this one exists so loader/probe changes are
+# checked in minutes. Artifact "probe-zeroflte": probe.Image and loader.Image
+# (pack either host-side with xnuloader/sboot/zeroflte/pack-boot.py against the
+# backed-up RECOVERY template).
 name: zeroflte-probe
 
 on:
@@ -29,5 +30,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: probe-zeroflte
-          path: xnuloader/sboot/zeroflte/out/probe.Image
+          path: |
+            xnuloader/sboot/zeroflte/out/probe.Image
+            xnuloader/sboot/zeroflte/out/loader.Image
           retention-days: 7
+

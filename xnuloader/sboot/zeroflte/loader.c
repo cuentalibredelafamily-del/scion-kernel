@@ -1,0 +1,337 @@
+﻿/* SPDX-License-Identifier: GPL-2.0-only
+ * zeroflte (SM-G920F, Exynos 7420) minimal S-Boot loader for SWEETXNU v1.
+ *
+ * It finds a SWEETXNU payload appended to this boot image (or in S-Boot's
+ * initrd), copies its segments and ADT into the payload's own DRAM window,
+ * builds Apple boot_args at phys_base, records a small log at 0x47fff000, and
+ * returns the kernel entry PA. loader.S enters it with x0 = boot_args PA and
+ * MMU/caches off (S-Boot state).
+ *
+ * No storage, no USB, no menu, no MMU changes. On failure it prints the reason
+ * and returns 0 so loader.S reboots normally through the PMU (no /misc BCB).
+ * Enter only by the physical Recovery combo.
+ */
+#include <stdint.h>
+#include "fbtext.h"
+#include "fdt.h"
+
+#define LOG_BASE       0x47fff000UL /* 7420 DRAM scratch log (below video carve) */
+#define DRAM_LOW       0x40000000UL
+#define DRAM_END       0xFE800000UL /* conservative end below the video reserved-memory */
+#define PAGE_SIZE      4096UL
+#define BOOT_LINE_LENGTH 608
+#define LOG_WORDS      20
+
+/* Samsung 7420 framebuffer as left by S-Boot/UniLoader (probe-verified). */
+#define FB_BASE ((volatile uint32_t *)ZERO_FB_BASE)
+#define FB_W    ZERO_FB_WIDTH
+#define FB_H    ZERO_FB_HEIGHT
+#define FB_STRIDE 5760U
+
+/* DECON trigger (kept; probe verified S-Boot left it armed). */
+#define DECON_F_TRIG   (*(volatile uint32_t *)0x139306B0UL)
+#define DECON_TRIG_VAL 0x00002058U
+
+struct payload_seg {
+    uint64_t vmaddr, vmsize, file_off, file_size;
+};
+struct payload {
+    char magic[8];
+    uint32_t version, nsegs;
+    uint64_t virt_base, entry_va, adt_off, adt_size, kernel_end;
+    uint64_t phys_base, mem_size;
+    char cmdline[BOOT_LINE_LENGTH];
+    struct payload_seg segs[];
+};
+struct boot_video {
+    uint64_t v_baseAddr, v_display, v_rowBytes, v_width, v_height, v_depth;
+};
+struct boot_args {
+    uint16_t Revision, Version;
+    uint64_t virtBase, physBase, memSize, topOfKernelData;
+    struct boot_video Video;
+    uint32_t machineType;
+    uint64_t deviceTreeP;
+    uint32_t deviceTreeLength;
+    char CommandLine[BOOT_LINE_LENGTH];
+    uint64_t bootFlags, memSizeActual;
+};
+
+_Static_assert(__builtin_offsetof(struct payload, segs) == 0x2a8, "payload layout");
+_Static_assert(__builtin_offsetof(struct boot_args, CommandLine) == 108, "boot_args layout");
+_Static_assert(sizeof(struct boot_args) == 736, "boot_args size");
+
+#define LOGP ((volatile uint64_t *)LOG_BASE)
+
+static void log_set(uint32_t idx, uint64_t v)
+{
+    if (idx < LOG_WORDS)
+        LOGP[idx] = v;
+}
+
+
+static uintptr_t align_page(uintptr_t v) { return (v + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1); }
+
+static int magic_ok(const char *v)
+{
+    const char *want = "SWEETXNU";
+    for (unsigned i = 0; i < 8; ++i)
+        if (v[i] != want[i])
+            return 0;
+    return 1;
+}
+
+static void zero_bytes(uintptr_t dst, uint64_t size)
+{
+    uint64_t i = 0;
+    if (!(dst & 7))
+        for (; i + 8 <= size; i += 8)
+            *(volatile uint64_t *)(dst + i) = 0;
+    for (; i < size; ++i)
+        *(volatile uint8_t *)(dst + i) = 0;
+}
+
+static void copy_bytes(uintptr_t dst, uintptr_t src, uint64_t size)
+{
+    uint64_t i = 0;
+    if (!((dst | src) & 7))
+        for (; i + 8 <= size; i += 8)
+            *(volatile uint64_t *)(dst + i) = *(volatile const uint64_t *)(src + i);
+    for (; i < size; ++i)
+        *(volatile uint8_t *)(dst + i) = *(volatile const uint8_t *)(src + i);
+}
+
+static void clean_bytes(uintptr_t start, uintptr_t end)
+{
+    uint64_t sctlr;
+    __asm__ volatile("mrs %0, sctlr_el1" : "=r" (sctlr));
+    if (!(sctlr & 1)) {
+        /* MMU off (S-Boot state): accesses are non-cacheable; no clean needed. */
+        __asm__ volatile("dsb sy" : : : "memory");
+        return;
+    }
+    uint64_t ctr;
+    __asm__ volatile("mrs %0, CTR_EL0" : "=r" (ctr));
+    uintptr_t line = 4UL << ((ctr >> 16) & 0xf);
+    for (uintptr_t p = start & ~(line - 1); p < end; p += line)
+        __asm__ volatile("dc cvac, %0" : : "r" (p) : "memory");
+    __asm__ volatile("dsb sy" : : : "memory");
+}
+
+static uint64_t counter(void)
+{
+    uint64_t v;
+    __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r" (v));
+    return v;
+}
+static uint64_t freq_hz(void)
+{
+    uint64_t v;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r" (v));
+    return v;
+}
+static void wait_s(unsigned s)
+{
+    uint64_t f = freq_hz();
+    uint64_t t = counter() + (f ? (uint64_t)s * f : (uint64_t)s * 24000000UL);
+    while (counter() < t)
+        __asm__ volatile("yield");
+}
+
+static void fail(unsigned row, const char *msg, uint64_t code)
+{
+    zero_fb_text(row, msg);
+    zero_fb_hex(row + 1, "CODE", code);
+    zero_fb_text(row + 3, "PMU REBOOT IN 10 S");
+    log_set(10, 0xff);
+    log_set(11, code);
+    wait_s(10);
+}
+
+static const char *payload_bad(const struct payload *p, uint64_t length)
+{
+    if (length < sizeof(*p) || !magic_ok(p->magic) || p->version != 1 ||
+        !p->nsegs || p->nsegs > 32 ||
+        __builtin_offsetof(struct payload, segs) + p->nsegs * sizeof(struct payload_seg) > length ||
+        p->adt_off > length || p->adt_size > length - p->adt_off)
+        return "BAD SWEETXNU PAYLOAD";
+    if (p->phys_base < DRAM_LOW || p->phys_base >= DRAM_END ||
+        !p->mem_size || p->mem_size > DRAM_END - p->phys_base ||
+        p->entry_va < p->virt_base || p->kernel_end < p->virt_base)
+        return "PAYLOAD RAM OUTSIDE WINDOW";
+    return 0;
+}
+
+static uint64_t payload_end(const struct payload *p)
+{
+    uint64_t end = __builtin_offsetof(struct payload, segs) + p->nsegs * sizeof(struct payload_seg);
+    if (p->adt_off + p->adt_size > end)
+        end = p->adt_off + p->adt_size;
+    for (uint32_t i = 0; i < p->nsegs; ++i)
+        if (p->segs[i].file_off + p->segs[i].file_size > end)
+            end = p->segs[i].file_off + p->segs[i].file_size;
+    return end;
+}
+
+static int find_payload(uintptr_t fdt, uintptr_t *rs_out, uintptr_t *re_out)
+{
+    uint64_t image_size = *(volatile uint64_t *)(uintptr_t)(_start + 16);
+    uintptr_t rs = (uintptr_t)_image_end;
+    uintptr_t re = (uintptr_t)_start + image_size;
+
+    if (re > rs && magic_ok((const char *)rs)) {
+        *rs_out = rs; *re_out = re; return 0;
+    }
+    /* Fallback: S-Boot initrd (the appended payload some images place there). */
+    {
+        uint64_t s, e;
+        if (fdt && !(fdt & 7) && fdt_chosen_u64(fdt, "linux,initrd-start", &s) &&
+            fdt_chosen_u64(fdt, "linux,initrd-end", &e) && e > s && s >= DRAM_LOW &&
+            e <= DRAM_END && magic_ok((const char *)(uintptr_t)s)) {
+            *rs_out = (uintptr_t)s; *re_out = (uintptr_t)e; return 0;
+        }
+    }
+    return -1;
+}
+
+extern char _start[], _image_end[];
+
+static int overlaps(uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1)
+{
+    return a0 < b1 && b0 < a1;
+}
+
+uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, uint64_t sctlr)
+{
+    uintptr_t rs, re;
+    const struct payload *p;
+    const char *bad;
+    unsigned row = 0;
+
+    (void)log; /* we use our own fixed log page for 7420 */
+    zero_fb_fill(0xFF071821u); /* deep teal: distinct from probe v2 */
+
+    zero_fb_text(row++, "ZEROFLTE XNU LOAD");
+    zero_fb_text(row++, "PHYSICAL COMBO ONLY");
+    zero_fb_hex(row++, "EL", el >> 2);
+    zero_fb_hex(row++, "SCTLR", sctlr);
+    zero_fb_hex(row++, "FDT", fdt);
+    zero_fb_hex(row++, "SELF", (uintptr_t)_start);
+
+    log_set(0, 0x4c3046463052455aULL);
+    log_set(1, el);
+    log_set(2, sctlr);
+    log_set(3, fdt);
+    log_set(4, (uintptr_t)_start);
+
+    if (find_payload(fdt, &rs, &re) != 0) {
+        fail(row, "NO SWEETXNU PAYLOAD", 0);
+        return 0;
+    }
+    p = (const struct payload *)rs;
+    log_set(5, rs);
+    log_set(6, re - rs);
+    zero_fb_hex(row++, "PAYLOAD", rs);
+    zero_fb_hex(row++, "PAY LEN", re - rs);
+
+    bad = payload_bad(p, re - rs);
+    if (bad) { fail(row, bad, p->version); return 0; }
+
+    {
+        uint64_t win0 = p->phys_base;
+        uint64_t win1 = p->phys_base + p->mem_size;
+        /* Never clobber the log, the framebuffer/video reserved-memory, or ourself. */
+        if (overlaps(win0, win1, LOG_BASE, LOG_BASE + PAGE_SIZE) ||
+            overlaps(win0, win1, 0xE2A00000ULL, 0xF1400000ULL) ||
+            overlaps(win0, win1, (uintptr_t)_start, (uintptr_t)_start + 0x200000ULL)) {
+            fail(row, "PAYLOAD OVERLAPS RESERVED", win0);
+            return 0;
+        }
+    }
+
+    zero_fb_hex(row++, "RAM BASE", p->phys_base);
+    zero_fb_hex(row++, "MEM SIZE", p->mem_size);
+    zero_fb_hex(row++, "KERN END", p->phys_base + (p->kernel_end - p->virt_base));
+    log_set(13, p->phys_base);
+    log_set(14, p->mem_size);
+
+    zero_fb_text(row++, "COPYING KERNEL");
+    for (uint32_t i = 0; i < p->nsegs; ++i) {
+        const struct payload_seg *s = &p->segs[i];
+        if (s->vmaddr < p->virt_base || s->file_size > s->vmsize ||
+            s->file_off > (re - rs) || s->file_size > (re - rs) - s->file_off ||
+            s->vmsize > p->mem_size || s->vmaddr - p->virt_base > p->mem_size - s->vmsize) {
+            fail(row, "BAD SEGMENT", i);
+            return 0;
+        }
+        {
+            uintptr_t dst = p->phys_base + (s->vmaddr - p->virt_base);
+            copy_bytes(dst, rs + s->file_off, s->file_size);
+            zero_bytes(dst + s->file_size, s->vmsize - s->file_size);
+            clean_bytes(dst, dst + s->vmsize);
+        }
+    }
+    log_set(10, 4);
+
+    {
+        uintptr_t kernel_end = p->phys_base + (p->kernel_end - p->virt_base);
+        uintptr_t adt_pa = kernel_end;
+        uintptr_t ba_pa = align_page(adt_pa + p->adt_size);
+        uintptr_t memory_end = p->phys_base + p->mem_size;
+        if (ba_pa + PAGE_SIZE > memory_end || ba_pa < adt_pa) {
+            fail(row, "NO ROOM FOR BOOT ARGS", ba_pa);
+            return 0;
+        }
+        copy_bytes(adt_pa, rs + p->adt_off, p->adt_size);
+        zero_bytes(ba_pa, PAGE_SIZE);
+        {
+            volatile struct boot_args *ba = (volatile struct boot_args *)ba_pa;
+            ba->Revision = 2;
+            ba->Version = 2;
+            ba->virtBase = p->virt_base;
+            ba->physBase = p->phys_base;
+            ba->memSize = p->mem_size;
+            ba->topOfKernelData = ba_pa + PAGE_SIZE;
+            ba->Video.v_baseAddr = (uint64_t)(uintptr_t)FB_BASE;
+            ba->Video.v_display = (uint64_t)(uintptr_t)FB_BASE;
+            ba->Video.v_rowBytes = FB_STRIDE;
+            ba->Video.v_width = FB_W;
+            ba->Video.v_height = FB_H;
+            ba->Video.v_depth = 32;
+            ba->machineType = 0;
+            ba->deviceTreeP = p->virt_base + (adt_pa - p->phys_base);
+            ba->deviceTreeLength = (uint32_t)p->adt_size;
+            for (unsigned i = 0; i < BOOT_LINE_LENGTH; ++i)
+                ba->CommandLine[i] = p->cmdline[i];
+            ba->memSizeActual = p->mem_size;
+        }
+        clean_bytes(adt_pa, ba_pa + PAGE_SIZE);
+
+        {
+            uintptr_t entry_pa = p->phys_base + (p->entry_va - p->virt_base);
+            if (entry_pa < p->phys_base || entry_pa >= kernel_end) {
+                fail(row, "ENTRY OUTSIDE KERNEL", entry_pa);
+                return 0;
+            }
+            zero_fb_hex(row++, "ENTRY", entry_pa);
+            zero_fb_hex(row++, "BOOTARGS", ba_pa);
+            zero_fb_text(row++, "JUMP TO XNU");
+            log_set(10, 5);
+            log_set(15, entry_pa);
+            log_set(16, p->nsegs);
+            log_set(17, ba_pa);
+            clean_bytes(LOG_BASE, LOG_BASE + PAGE_SIZE);
+            __asm__ volatile("ic iallu; dsb sy; isb" : : : "memory");
+            /* keep DECON trigger armed (S-Boot left it; harmless to refresh). */
+            DECON_F_TRIG = DECON_TRIG_VAL;
+            __asm__ volatile("dsb sy" : : : "memory");
+            return entry_pa;
+        }
+    }
+}
+
+
+
+
+
+

@@ -1,0 +1,103 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+ * Samsung zeroflte (SM-G920F, Exynos 7420) S-Boot Image wrapper for XNU.
+ * Diagnostic-first: no storage, EFS or MMU changes. It finds a SWEETXNU v1
+ * payload appended to this boot image (or in S-Boot's initrd), copies the
+ * segments/ADT/boot_args into the payload's DRAM window, then enters XNU with
+ * x0 = boot_args PA, MMU and caches off (S-Boot state), like xnu_boot.S.
+ *
+ * On failure it shows the reason and reboots normally through the PMU
+ * (SWRESET, INFORM normal boot: regs-pmu-exynos7420.h). Enter it only by the
+ * physical Recovery combo (Volume Up + Home + Power), which sets no /misc BCB,
+ * so a failure or the PMU reboot returns to the system instead of looping.
+ *
+ * The arm64 Image header fields text_offset/image_size/flags are written by
+ * pack-boot.py from the template recovery image.
+ */
+.section .text.head, "ax"
+.global _start
+_start:
+    b entry
+    .long 0
+    .quad 0x80000            /* text_offset: replaced by the packer */
+    .quad 0                  /* image_size: replaced by the packer */
+    .quad 0                  /* flags: replaced by the packer */
+    .quad 0, 0, 0
+    .byte 0x41, 0x52, 0x4d, 0x64
+    .long 0
+
+entry:
+    msr daifset, #15
+    mov x19, x0              /* FDT from S-Boot */
+    mrs x20, CurrentEL
+    mrs x21, sctlr_el1
+    /* Log page at 0x47fff000 (7420 DRAM, below the 0xE2A00000 video carve). */
+    ldr x13, =0x47fff000
+    mov x14, x13
+    add x15, x13, #4096
+1:  dc ivac, x14
+    add x14, x14, #64
+    cmp x14, x15
+    b.lo 1b
+    dsb sy
+    mov x14, x13
+2:  stp xzr, xzr, [x14], #16
+    cmp x14, x15
+    b.lo 2b
+    ldr x14, =0x4c3046463052455a /* "ZEROFF0L" */
+    str x14, [x13]
+    str x20, [x13, #8]
+    str x21, [x13, #16]
+    str x19, [x13, #24]
+    adr x14, _start
+    str x14, [x13, #32]
+    adrp x14, stack_top
+    add x14, x14, :lo12:stack_top
+    mov sp, x14
+    mrs x22, cpacr_el1
+    str x22, [x13, #952]
+    orr x14, x22, #(3 << 20) /* FP/SIMD on for the C code */
+    msr cpacr_el1, x14
+    isb
+    mov x0, x19
+    mov x1, x13
+    mov x2, x20
+    mov x3, x21
+    bl zero_loader_main
+handoff:
+    ldr x13, =0x47fff000
+    cbz x0, fail
+    mov x16, x0              /* entry PA */
+    ldr x0, [x13, #136]      /* boot_args PA (log[17]) */
+    msr tpidrro_el0, xzr     /* EDK2 SEC reads TPIDRRO_EL0 as a TL base */
+    /* MMU is off (we never enabled it): just barrier + icache invalidate. */
+    dsb sy
+    isb
+    ic iallu
+    dsb sy
+    isb
+    mov x1, xzr
+    mov x2, xzr
+    mov x3, xzr
+    msr cpacr_el1, x22       /* restore S-Boot's CPACR_EL1 for the OS */
+    isb
+    br x16
+fail:
+    /* PMU 0x105C0000: INFORM2 magic, INFORM3 normal boot, SWRESET (regs-pmu-exynos7420.h). */
+    ldr x0, =0x105C0000
+    ldr w14, =0x12345678
+    str w14, [x0, #0x808]
+    ldr w14, =0x12345670
+    str w14, [x0, #0x80c]
+    dsb sy
+    mov w14, #1
+    str w14, [x0, #0x400]
+    dsb sy
+halt:                        /* reached only if the reset did not take */
+    wfe
+    b halt
+
+.section .bss, "aw", @nobits
+.balign 16
+stack:
+    .space 16384
+stack_top:

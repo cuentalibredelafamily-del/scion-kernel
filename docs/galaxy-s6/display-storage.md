@@ -199,3 +199,26 @@ fails on Windows before reporting, with or without a fork checkout — an
 environment limit here, not a finding; CI on Linux runs it in full.
 `drivers/soc/exynos/hakios.soc_runtime.c` was regenerated; its header lives
 in the XNU fork and needs `tools/soc-runtime.py --fork` there.
+
+## Minimal XNU loader (skeleton)
+
+xnuloader/sboot/zeroflte/loader.S + loader.c (built by the same
+uild.sh as out/loader.Image, packed with the same pack-boot.py) is the
+minimal "real loader" step: it looks for a SWEETXNU v1 payload appended to the
+boot image (or in S-Boot's initrd), validates the payload window against the
+7420 DRAM/reserved map, copies segments and ADT into the payload's own DRAM
+window, builds Apple oot_args (revision 2, physical addresses, video set to
+the S-Boot framebuffer, command line from the payload), records a small log at
+ x47fff000 (ZEROFF0L), and jumps to the kernel entry with x0 = boot_args
+/ x1-x3 = 0, MMU/caches off and TPIDRRO_EL0 = 0 (S-Boot entry state).
+
+On any error it prints the reason on screen and reboots normally via the 7420
+PMU SWRESET (INFORM2/3 + SWRESET, egs-pmu-exynos7420.h) — no /misc BCB
+write — so it is safe to enter only by the physical Recovery combo.
+
+What it is **not** yet: no UFS/store read, no menu/USB/fastboot, no
+b_dpp/panel bring-up, no warm-restart contract, and no Mach-O loader. The
+built hakios-kernel-zeroflte is a Mach-O; packaging it into a SWEETXNU v1
+payload (and producing a small zeroflte ADT/boot-args payload) is the next gap
+before this loader can boot XNU on hardware. This is compile-checked in CI, not
+hardware-tested.
