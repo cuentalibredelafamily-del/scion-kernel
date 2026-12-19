@@ -53,10 +53,6 @@ void zero_probe_main(uintptr_t fdt, uint64_t el, uint64_t sctlr, uint64_t image)
         volatile uint32_t *decon = (volatile uint32_t *)DECON0_PA;
         volatile uint32_t *dsim = (volatile uint32_t *)DSIM0_PA;
         volatile uint32_t *vg0 = (volatile uint32_t *)VG0_PA;
-        static const char *const wincon_label[] = { "WINCON0", "WINCON1", "WINCON2", "WINCON3",
-                                                    "WINCON4", "WINCON5", "WINCON6" };
-        static const char *const winadd_label[] = { "WINADD0", "WINADD1", "WINADD2", "WINADD3",
-                                                    "WINADD4", "WINADD5", "WINADD6" };
         unsigned on = 0;
 
         zero_fb_hex(row++, "VIDCON0", decon[0x0000 / 4]);
@@ -71,8 +67,16 @@ void zero_probe_main(uintptr_t fdt, uint64_t el, uint64_t sctlr, uint64_t image)
 
             if (wincon & 1U) {
                 on++;
-                zero_fb_hex(row++, wincon_label[w], wincon);
-                zero_fb_hex(row++, winadd_label[w], decon[(0x0080 + 0x10 * w) / 4]);
+                /* (a switch, not a table: a pointer table would need absolute relocations) */
+                switch (w) {
+                case 0: zero_fb_hex(row++, "WINCON0", wincon); zero_fb_hex(row++, "WINADD0", decon[(0x0080 + 0x10 * w) / 4]); break;
+                case 1: zero_fb_hex(row++, "WINCON1", wincon); zero_fb_hex(row++, "WINADD1", decon[(0x0080 + 0x10 * w) / 4]); break;
+                case 2: zero_fb_hex(row++, "WINCON2", wincon); zero_fb_hex(row++, "WINADD2", decon[(0x0080 + 0x10 * w) / 4]); break;
+                case 3: zero_fb_hex(row++, "WINCON3", wincon); zero_fb_hex(row++, "WINADD3", decon[(0x0080 + 0x10 * w) / 4]); break;
+                case 4: zero_fb_hex(row++, "WINCON4", wincon); zero_fb_hex(row++, "WINADD4", decon[(0x0080 + 0x10 * w) / 4]); break;
+                case 5: zero_fb_hex(row++, "WINCON5", wincon); zero_fb_hex(row++, "WINADD5", decon[(0x0080 + 0x10 * w) / 4]); break;
+                default: zero_fb_hex(row++, "WINCON6", wincon); zero_fb_hex(row++, "WINADD6", decon[(0x0080 + 0x10 * w) / 4]); break;
+                }
             }
         }
         if (!on)
