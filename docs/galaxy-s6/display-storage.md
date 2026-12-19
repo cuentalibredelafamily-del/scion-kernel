@@ -126,7 +126,26 @@ device tree, `/proc/iomem`, framebuffer and by-name partitions:
   anything else: exact-size copy kept off-repo, sha256
   `95f9770ef063fd144b4c1464695ab78934a3d446d39194d84e36d45c1dd99bd5`.
   (Over `adb exec-out` this old adbd mixes dd's stderr into the stream;
-  `dd` to a file on the phone plus `adb pull` is exact.)
+  `dd` to a file on the phone plus `adb pull` is exact.) EFS (sda3, 20 MiB,
+  sha256 `c1542b47...`) and PARAM (sda4, 8 MiB, sha256 `f2e338b5...`) were
+  backed up the same way, also kept off-repo.
+
+## Fase 2: the stage-0 probe image (built, not yet flashed)
+
+`xnuloader/sboot/zeroflte/` is a port of `../probe.{S,c}` + `fbtext`:
+MMU off, FDT from S-Boot in x0, text on the firmware framebuffer
+(`0xE2A00000`, 1440x2560, DECON `0x13930000` trigger `0x6B0 = 0x2058`, all
+uniLoader `board-zeroflte.c`), the handoff registers and initrd range
+printed, a 45 s countdown, then a halt (no PMU download reboot is wired
+for the 7420). `pack-boot.py` (from `tools/ios27/starlte-pack-boot.py`,
+re-based on the backed-up RECOVERY as template: page 2048, DTBH kept)
+packs it into a recovery image host-side. CI compiles `probe.Image` into
+the `xnu-kernel` artifact (run 50530998162, success); packed locally the
+image is 1,474,560 bytes, sha256
+`4349791c67610ced39f8695f09d971ee384adb9c27958b42ca1b7cf3e559ddd8`.
+**Not flashed.** Flashing it to RECOVERY (sda6 only, backup above) needs
+the owner's explicit go; the expected first light is a teal screen with
+`ZEROFLTE XNU PROBE 1` and the handoff lines, then a halt to force off.
 
 ## Checks
 
