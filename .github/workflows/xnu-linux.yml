@@ -136,6 +136,7 @@ jobs:
             tail -15 device-compile-zeroflte.log
             exit 1
           fi
+          cp hakios-kernel out/hakios-kernel-zeroflte
 
       - name: Loader (xnuloader/build.sh)
         # identity.h comes from the device tree of the builder's own IPSW (xnuloader/mkidentity.sh);

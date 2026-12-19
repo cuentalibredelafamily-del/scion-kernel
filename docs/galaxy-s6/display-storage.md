@@ -92,7 +92,18 @@ image is bootable from TWRP/S-Boot.
 
 ## Checks
 
-Run locally (Windows, no C compiler): `tools/soc-check.py` (exit 0;
+Compiled and linked in CI: the fork's `xnu-linux` workflow (run 50524343143,
+success) links the default kernel, every SoC's table by `tools/soc-compile.sh`
+(exynos7420 among them, so the display, panel and UFS drivers above compiled
+and linked), `starlte_defconfig` and `zeroflte_defconfig`, and builds the
+loader; its `xnu-kernel` artifact (kernel, `loader.efi`, payload script,
+SHA256SUMS) downloads cleanly. The workflow copies the zeroflte kernel itself
+into that artifact (`hakios-kernel-zeroflte`) since the run after 50524343143.
+(Two pre-existing fork breaks had to be fixed to get there: `make-kernel.sh`
+called trace scripts that are not in this tree, now guarded by existence; and
+pushes to the fork do not start runs, so the workflow is dispatched by hand
+with `gh workflow run xnu-linux.yml`.)
+Locally (Windows, no C compiler): `tools/soc-check.py` (exit 0;
 `exynos7420 built: ufs`, 18 built blocks), `tools/arch-check.py` (exit 0;
 ufshc.c's allowance raised 3796 to 3854 in the same change, as
 `docs/architecture.md` prescribes), `tools/hakios-device.py check` (exit 0),
