@@ -143,9 +143,24 @@ packs it into a recovery image host-side. CI compiles `probe.Image` into
 the `xnu-kernel` artifact (run 50530998162, success); packed locally the
 image is 1,474,560 bytes, sha256
 `4349791c67610ced39f8695f09d971ee384adb9c27958b42ca1b7cf3e559ddd8`.
-**Not flashed.** Flashing it to RECOVERY (sda6 only, backup above) needs
-the owner's explicit go; the expected first light is a teal screen with
-`ZEROFLTE XNU PROBE 1` and the handoff lines, then a halt to force off.
+**Flashed once, with the owner's go, and restored.** First light achieved:
+S-Boot loaded the probe image from RECOVERY and the panel showed teal with
+`ZEROFLTE XNU PROBE 1` and the handoff numbers (the framebuffer address and
+DECON trigger above are right on this unit). Two lessons, both now design
+requirements for the real loader:
+
+- **The BCB trap:** `adb reboot recovery` sets `boot-recovery` in `/misc`'s
+  BCB; TWRP clears it on boot, the bare probe does not, so S-Boot re-entered
+  the probe on every reset and the Download key combo (whose scan window is
+  a fraction of a second after the PMU reset) proved hard to hit. Any
+  sboot loader for this phone must clear the BCB itself before halting or
+  rebooting, and the probe must only be entered by the physical Recovery
+  combo while it is installed. Recovery was by Download Mode + Odin with
+  the backed-up image (Odin wants USTAR tars and the MD5 line appended with
+  no extra blank line; the first package failed both checks).
+- After the restore, RECOVERY hashes byte-for-byte to the backup
+  (`95f9770e...`) and the phone boots its Pixel Experience normally
+  (`boot_completed=1` verified over adb).
 
 ## Checks
 
