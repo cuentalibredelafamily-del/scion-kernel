@@ -76,6 +76,12 @@ CONFIG_HAKIOS_EXYNOS_DPU=y
 # the Galaxy S9's panel brightness through DSIM0's command FIFO: the gamma worked out from the panel's MTP as ... [hakios.s6e3ha8.c]
 CONFIG_HAKIOS_S6E3HA8=y
 
+# the Galaxy S6's display controller (Exynos 7420 DECON0 with VPP) as the display's scan-out: frames flipped between buffers of the panel's 1440x2560 (fb_flip=1), or scaled by the VG0 VPP (fb_dpp=1) [hakios.exynos7420_decon.c]
+# CONFIG_HAKIOS_EXYNOS7420_DPU is not set
+
+# the Galaxy S6's panel brightness (Samsung S6E3HA2) through DSIM0's command FIFO: the level's AID packet (panel=1) [hakios.s6e3ha0.c]
+# CONFIG_HAKIOS_S6E3HA0 is not set
+
 # the Pixel 10's DC9x00 display path: lga_fb_dump=1 inventories all enabled FE0/FE1 planes, their framebuffer layouts ... [hakios.lga_dpu.c]
 # CONFIG_HAKIOS_LGA_DPU is not set
 

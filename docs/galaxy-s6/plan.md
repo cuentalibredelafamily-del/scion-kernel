@@ -41,9 +41,12 @@ is prior art (iOS 12.5.8 to SpringBoard, no touch, slow, built on the S7 herolte
    (The cores, memory map) and `android_kernel_samsung_exynos7420` dts.
 2. Screen: panel driver (S6 panel on Exynos 7420 decon/DPP), 2560x1440 scan-out,
    backlight, brightness; follow `scion-starlte` display docs, `scion-kernel/docs/devices/starlte.md`.
+   (Written, not run on a phone: [display-storage.md](display-storage.md).)
 3. Storage: native UFS driver at `15570000.ufs`, root on SYSTEM/ USERDATA, persistent
    `/var` in USERDATA (`ufs=3`, `system_apfs=ufs_SYSTEM`, `ufs_write=1`,
    `var_hfs=ufs_USERDATA_data` as on starlte).
+   (SoC entry written and built in the table; loader and root/`/var` not wired:
+   [display-storage.md](display-storage.md).)
 4. Touch and buttons: FT6BH touch controller (I2C/SPI), home/volume/power keys;
    follow S7 herolte/gracerlte input code (`ios-a5xelte*`) and LineageOS zeroflte kernel.
 5. GPU acceleration: HakiosMali kernel driver for Mali-T760 (Exynos 7420 power/clocks),

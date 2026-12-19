@@ -40,6 +40,7 @@ virtio   bsd/dev/hakios.virtio_blk.c
 
 gpu/adreno bsd/dev/hakios.adreno.c
 display/dpu bsd/dev/hakios.exynos_dpu.c
+display/dpu bsd/dev/hakios.exynos7420_decon.c
 display/dpu bsd/dev/hakios.lga_dpu.c
 display/dpu bsd/dev/hakios.lga_fb_regs.h
 display/panel bsd/dev/hakios.lga_panel.c
@@ -55,6 +56,8 @@ media/mfc bsd/dev/hakios.mfc_dev.h
 media/m2m iokit/Kernel/hakios.m2m_core.h
 media/m2m iokit/Kernel/hakios.m2m_scaler.cpp
 display/panel bsd/dev/hakios.s6e3ha8.c
+display/panel bsd/dev/hakios.s6e3ha0.c
+display/panel bsd/dev/hakios.s6e3ha0_aid.h
 display/panel bsd/dev/hakios.s6e3ha8_gamma.h
 display/panel bsd/dev/hakios.s6e3ha8_color.h
 display/panel bsd/dev/hakios.s6e3ha8_rx.h

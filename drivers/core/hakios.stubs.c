@@ -241,7 +241,7 @@ void hakios_cs47l93_quiesce(void) {}
 #ifndef HAKIOS_MAX98512
 void hakios_max98512_quiesce(void) {}
 #endif
-#ifndef HAKIOS_S6E3HA8
+#if !defined(HAKIOS_S6E3HA8) && !defined(HAKIOS_S6E3HA0)
 void hakios_s6e3ha8_init(void) {}
 bool hakios_s6e3ha8_blank(__unused int (*say)(const char *, ...)) { return false; }      /* "not blanked" */
 int hakios_s6e3ha8_power(bool on);
@@ -251,7 +251,7 @@ int hakios_s6e3ha8_power(__unused bool on) { return ENODEV; }    /* no panel dri
 #ifndef HAKIOS_EXYNOS_POWEROFF
 void hakios_exynos_halt_off(__unused boolean_t reboot) {}  /* a halt hands the phone to the loader, as it always did */
 #endif
-#ifndef HAKIOS_EXYNOS_DPU
+#if !defined(HAKIOS_EXYNOS_DPU) && !defined(HAKIOS_EXYNOS7420_DPU)
 /* the display's own scan-out (MiniIOMobileFramebuffer.cpp, fb_flip/fb_dpp/fps_log): none, frames go into the boot framebuffer */
 int hakios_scanout_probe(uint64_t fb_phys, uint32_t width, uint32_t height, uint32_t rowbytes);
 int hakios_scanout_memory(uint64_t bytes, unsigned count, uint64_t *phys);

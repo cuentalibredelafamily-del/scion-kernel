@@ -47,7 +47,7 @@ table. Cells that are not `built` are not stubbed: the driver is off in the SoC'
 | SoC | cpu | acpm | gic | timer | uart | ufs | usb | dpu | gpu | mfc | usi | pmic | wdt |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `exynos2100` | needs code | table only, 6/6, built | table only | table only | table only | table only, 5/7 | needs code | different IP | needs code | needs code | table only, built | unknown | table only |
-| `exynos7420` | different IP | different IP | table only | table only | table only | table only, 5/7 | needs code | different IP | needs code | needs code | different IP | different IP | table only |
+| `exynos7420` | different IP | different IP | table only | table only | table only | table only, 7/7, built | needs code | different IP | needs code | needs code | different IP | different IP | table only |
 | `exynos850` | needs code | unknown | table only | table only | table only | different IP | needs code | unknown | needs code | unknown | needs code | unknown | table only |
 | `exynos8895` | different IP | table only, 5/6 | table only | table only | table only | table only, 7/7, built | needs code | needs code | needs code | needs code | table only, built | unknown | table only |
 | `exynos9810` | runs | runs | runs | runs | table only | runs | runs | runs | runs | runs | runs | runs | runs |
@@ -90,9 +90,9 @@ table. Cells that are not `built` are not stubbed: the driver is off in the SoC'
 | gic | table | B | GIC-400 |
 | timer | table | B | architected, 24 MHz |
 | uart | table | B | Samsung UART; the console is serial_1 at 0x14C20000 |
-| ufs | table | B | same UFSHCI and vendor registers; the coherency word and its bits not found in the tree |
+| ufs | table | B | same UFSHCI and vendor registers; no IO-coherency word in the 7420 BSP (zeros in the header, our driver skips it) |
 | usb | code | B | DWC3 at 0x15400000; PHY at 0x15500000 and 0x15530000, a CAL the 9810 driver does not speak |
-| dpu | different | B | exynos5-decon_driver with VPP, no DPP or IDMA node: another display pipeline |
+| dpu | different | B | exynos5-decon_driver with VPP, no DPP or IDMA node: another display pipeline; own driver hakios.exynos7420_decon.c |
 | gpu | code | B | Mali-T760 MP8, Midgard v5; the DT names only arm,mali, and hakios.mali.c's 9810 PLL, PMU and rail are not this SoC's |
 | mfc | code | B | samsung,mfc-v6; firmware, PMU and CMU |
 | usi | different | B | no USI node: HSI2C and SPI are separate blocks |

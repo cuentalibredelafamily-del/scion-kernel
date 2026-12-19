@@ -33,6 +33,8 @@
 #define EXYNOS_UFS_UNIPRO_PA                  0x15571000UL   /* B */
 #define EXYNOS_UFS_PMA_PA                     0x15571800UL   /* B */
 #define EXYNOS_UFS_PMU_PHY_PA                 0x105C0720UL   /* B */
+#define EXYNOS_UFS_SYSREG_COH_PA              0x0UL          /* guess: no IO-coherency word: the 7420 BSP (ufs-exynos.c) sets none, 0 is absent */
+#define EXYNOS_UFS_EXY_SYSREG_COH_BITS        0x0u           /* guess: with the word above */
 
 /* USB */
 #define EXYNOS_CMU_FSYS0_PA                   0x10E90000UL   /* M */
@@ -42,6 +44,16 @@
 /* Display */
 #define EXYNOS_DECON_PA                       0x13930000UL   /* B */
 #define EXYNOS_DSIM0_PA                       0x13900000UL   /* B */
+#define EXYNOS_VPP_VG0_PA                     0x13E02000UL   /* B */
+#define EXYNOS_VPP_VG1_PA                     0x13E03000UL   /* B */
+#define EXYNOS_VPP_VGR0_PA                    0x13E04000UL   /* B */
+#define EXYNOS_VPP_VGR1_PA                    0x13E05000UL   /* B */
+
+/* Reserved memory (the board's reserved-memory node): the display's video region, and video_ext, UFS own mode's carve */
+#define EXYNOS_7420_MEM_VIDEO_PA              0xE2A00000UL   /* B: reserved-memory's video */
+#define EXYNOS_7420_MEM_VIDEO_SIZE            0xE400000u     /* B */
+#define EXYNOS_7420_MEM_UFS_PA                0xF0E00000UL   /* B: reserved-memory's video_ext */
+#define EXYNOS_7420_MEM_UFS_SIZE              0x600000u      /* B */
 
 /* GPU */
 #define EXYNOS_CMU_G3D_PA                     0x14AA0000UL   /* M */

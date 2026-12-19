@@ -145,6 +145,11 @@
  *       HCI_SW_RST (vendor's 0x50) resets UniPro and the link, and is never written here. [ML]
  *       found transfers stalling with the controller's clock gating on and leaves it off; this
  *       driver writes neither HCI_CLKSTOP_CTRL nor HCI_FORCE_HCS, it prints what UEFI left
+ * exynos7420  the Galaxy S6's (zeroflte), from Samsung's kernel for that phone
+ *     (Exynos7420/android_kernel_samsung_exynos7420@31cf7c958143) and its device tree, as hc_socs' entry there
+ *     says in full: the same vendor registers and quirks (its ufs-exynos.c sets no PRDT byte granularity and no
+ *     IO-coherency word, DMA below 4 GB, the protector's data unit 4096), a UniPro block of 0x200 bytes and a
+ *     PMA of 0x240 beside it (read only within them), taken as the boot loader left it. Not run on a phone.
  *     Before its list goes out, UEFI's own descriptors are read: a read UEFI left in its list must be
  *     laid out as these facts allow (offsets in bytes; entries of 128 or 16 bytes whose lengths add
  *     up to the UPIU's expected length, the size then taken for this driver's), or the S9 is not
@@ -310,6 +315,7 @@ struct ufshc_soc {
 	const char *name;
 	uint64_t pa, size;                      /* the UFSHCI registers; 0: the first UFSHCI on the PCI bus */
 	uint64_t vs_pa, vs_size;                /* the vendor's registers beside them; 0: none used */
+	uint32_t unipro_size, pma_size;         /* the UniPro and PMA blocks beside, in bytes; 0: EXY_UNIPRO_SIZE / EXY_PMA_SIZE (the 9810's) */
 	bool may_enable;                        /* this kernel may enable it from reset (QEMU's alone) */
 	bool prdt_bytes;                        /* the descriptor's offsets and lengths in bytes, not dwords */
 	uint32_t prd_entry, prd_max;            /* bytes of a PRDT entry; the most data one describes */
@@ -350,6 +356,11 @@ static void lga_nexus(uint32_t slot, bool scsi);
 #define UFSHC_EXY_VS        EXYNOS_UFS_VS_PA
 #endif
 
+#ifndef EXYNOS_7420_MEM_UFS_PA
+#define EXYNOS_7420_MEM_UFS_PA	0ULL	/* the 9810's header has no 7420 carve: its entry below is then unused, and never chosen there */
+#define EXYNOS_7420_MEM_UFS_SIZE 0u
+#endif
+
 static const struct ufshc_soc hc_socs[] = {
 	{
 		.name = "pci", .may_enable = true, .prd_entry = 16, .prd_max = 256u << 10,
@@ -374,6 +385,32 @@ static const struct ufshc_soc hc_socs[] = {
 		 * one at a time, and more slots gain nothing: this flash peaks near 460 MB/s. ufs_native_slots=1 goes back.
 		 */
 		.default_slots = 4, .cnr = true,
+		.look = exynos_look, .adopt = exynos_adopt, .nexus = exynos_nexus, .give_back = exynos_give_back,
+	},
+	/*
+	 * The Galaxy S6's (Exynos 7420, zeroflte), from Samsung's kernel for that phone
+	 * (Exynos7420/android_kernel_samsung_exynos7420@31cf7c958143, drivers/scsi/ufs/ufs-exynos.c: the variant
+	 * quirks BROKEN_DWORD_UTRD, BROKEN_REQ_LIST_CLR (UTRLCLR clears with ones, as the 9810's entry has),
+	 * USE_OF_HCE, USE_ABORT_TASK, SKIP_INTR_AGGR - and no PRDT_BYTE_GRAN, so the descriptor's offsets are in
+	 * dwords, as the standard controller's entry below the PCI one has them; exynos_ufs_post_link sets the
+	 * PRDT entry sizes to 12 and the nexus type to all ones, as exynos_adopt checks; DMA below 4 GB
+	 * (exynos_ufs_dma_mask); the protector's data unit is 4096 (FMP_BLK_SIZE, drivers/crypto/fmp/fmpdev_info.h);
+	 * and no IO-coherency word is set anywhere in it, so its coherency address is 0 in its table and exynos_look skips it)
+	 * and its device tree (ufs@0x15570000: HCI 0x100, vendor 0x100, UniPro 0x200, protector 0x300; ufs-phy PMA
+	 * 0x240, PMU UFS_PHY_CONTROL at 0x105C0720: socs/exynos7420). Taken as the boot loader left it, as the 9810's
+	 * is. The PRDT entry's size (128, the protector's type 3 as the 9810's) is not sourced for this phone: own
+	 * mode's layout read proves or refuses it before anything carrying data is sent, as there. Own mode's memory
+	 * is video_ext (0xF0E00000, 6 MB: the reserved-memory region beside the display's), one request at a time
+	 * until the phone says more are safe.
+	 */
+	{
+		.name = "exynos7420", .pa = UFSHC_EXY_HCI, .size = 0x200, .vs_pa = UFSHC_EXY_VS, .vs_size = 0x200,
+		.unipro_size = 0x200, .pma_size = 0x240,
+		.prd_entry = 128, .prd_max = 4096, .rsp_offset = 512, .rsp_length = 512, .prdt_offset = 1024,
+		.clear_with_ones = true, .dma32 = true, .slot_buffer = 256u << 10,
+		.default_step = 1, .dma_lo = 0x40000000ULL, .dma_hi = 0x100000000ULL,
+		.carve_pa = EXYNOS_7420_MEM_UFS_PA, .carve_size = EXYNOS_7420_MEM_UFS_SIZE, .carve_wc = 512u << 10,
+		.default_slots = 1, .cnr = true,
 		.look = exynos_look, .adopt = exynos_adopt, .nexus = exynos_nexus, .give_back = exynos_give_back,
 	},
 	/*
@@ -639,7 +676,8 @@ exy_peek(uint64_t pa)
 static const char *
 exynos_look(bool link)
 {
-	uint32_t pmu = exy_peek(EXY_PMU_PHY_PA), coh = exy_peek(EXY_SYSREG_COH_PA);
+	uint32_t pmu = exy_peek(EXY_PMU_PHY_PA);
+	uint32_t coh = EXY_SYSREG_COH_PA != 0 ? exy_peek(EXY_SYSREG_COH_PA) : 0;	/* 0: this SoC has no coherency word to read */
 	uint32_t gpio = vs_read(EXY_GPIO_OUT), stop = vs_read(EXY_CLKSTOP_CTRL), force = vs_read(EXY_FORCE_HCS);
 	uint32_t cnt = vs_read(EXY_1US_TO_CNT_VAL), v2p1 = vs_read(EXY_V2P1_CTRL);
 
@@ -647,7 +685,8 @@ exynos_look(bool link)
 		hc_say("ufs: own: exynos: PMU UFS_PHY_CONTROL %08x (isolation %s), SYSREG_FSYS0 coherency %08x (bits 8-9 %s), "
 		    "GPIO_OUT %08x (the device %s), CLKSTOP_CTRL %08x, FORCE_HCS %08x, UFS_ACG_DISABLE %08x, IOP_ACG_DISABLE %08x, "
 		    "MPHY_REFCLK_SEL %08x, 1US_TO_CNT %u (%u MHz), V2P1_CTRL %08x, vendor IS %08x\n", pmu,
-		    (pmu & 1) ? "bypassed: the PHY is on" : "ON: THE PHY IS OFF", coh, (coh & EXY_SYSREG_COH_BITS) ==
+		    (pmu & 1) ? "bypassed: the PHY is on" : "ON: THE PHY IS OFF", coh, EXY_SYSREG_COH_PA == 0 ?
+		    "no coherency word on this SoC" : (coh & EXY_SYSREG_COH_BITS) ==
 		    EXY_SYSREG_COH_BITS ? "set: coherent" : "NOT SET", gpio, (gpio & 1) ? "out of reset" : "HELD IN RESET", stop,
 		    force, vs_read(EXY_UFS_ACG_DISABLE), vs_read(EXY_IOP_ACG_DISABLE), vs_read(EXY_MPHY_REFCLK_SEL),
 		    cnt & 0x3ff, cnt & 0x3ff, v2p1, vs_read(EXY_VENDOR_IS));
@@ -663,28 +702,47 @@ exynos_look(bool link)
 		return NULL;
 	}
 
-	if (stop & EXY_CLKSTOP_UNIPRO_PCLK) {
-		hc_say("ufs: own: exynos: UniPro at %llx not read: its APB clock is stopped (CLKSTOP_CTRL %08x)\n", EXY_UNIPRO_PA,
-		    stop);
-	} else {
-		vm_offset_t u = ml_io_map((vm_offset_t)EXY_UNIPRO_PA, EXY_UNIPRO_SIZE);
+	{
+		uint32_t unipro_size = hc_soc->unipro_size != 0 ? hc_soc->unipro_size : EXY_UNIPRO_SIZE;
 
-		if (u != 0) {
+		if (stop & EXY_CLKSTOP_UNIPRO_PCLK) {
+			hc_say("ufs: own: exynos: UniPro at %llx not read: its APB clock is stopped (CLKSTOP_CTRL %08x)\n", EXY_UNIPRO_PA,
+			    stop);
+		} else if (unipro_size <= UNIP_PWR_IND) {
+			/* a UniPro block too small for its result registers (the 7420's is 0x200 bytes): not read past it */
+			vm_offset_t u = unipro_size >= 8 ?
+			    ml_io_map((vm_offset_t)EXY_UNIPRO_PA, (unipro_size + PAGE_MASK) & ~PAGE_MASK) : 0;
+
+			hc_say("ufs: own: exynos: UniPro at %llx is %u bytes: COMP_VERSION %08x, COMP_INFO %08x%s; its link "
+			    "results are not in it and are not read\n", EXY_UNIPRO_PA, unipro_size,
+			    u != 0 ? *(volatile uint32_t *)(u + UNIP_COMP_VERSION) : 0xdeadbeef,
+			    u != 0 ? *(volatile uint32_t *)(u + UNIP_COMP_INFO) : 0xdeadbeef, u != 0 ? "" : " (not mapped)");
+		} else {
+			vm_offset_t u = ml_io_map((vm_offset_t)EXY_UNIPRO_PA, EXY_UNIPRO_SIZE);
+
+			if (u != 0) {
 #define UNIP(r) (*(volatile uint32_t *)(u + (r)))
-			hc_say("ufs: own: exynos: UniPro at %llx: COMP_VERSION %08x, COMP_INFO %08x; results of the last "
-			    "DME_LINKSTARTUP %x (0: success), hibernate enter %x, exit %x, power mode change %x (1, PWR_LOCAL: "
-			    "success)\n", EXY_UNIPRO_PA, UNIP(UNIP_COMP_VERSION), UNIP(UNIP_COMP_INFO),
-			    UNIP(UNIP_LINKSTARTUP_CNF), UNIP(UNIP_H8_ENTER_IND), UNIP(UNIP_H8_EXIT_IND), UNIP(UNIP_PWR_IND));
+				hc_say("ufs: own: exynos: UniPro at %llx: COMP_VERSION %08x, COMP_INFO %08x; results of the last "
+				    "DME_LINKSTARTUP %x (0: success), hibernate enter %x, exit %x, power mode change %x (1, PWR_LOCAL: "
+				    "success)\n", EXY_UNIPRO_PA, UNIP(UNIP_COMP_VERSION), UNIP(UNIP_COMP_INFO),
+				    UNIP(UNIP_LINKSTARTUP_CNF), UNIP(UNIP_H8_ENTER_IND), UNIP(UNIP_H8_EXIT_IND), UNIP(UNIP_PWR_IND));
 #undef UNIP
+			}
 		}
 	}
 	if (stop & EXY_CLKSTOP_MPHY_APB) {
 		hc_say("ufs: own: exynos: the PHY's PMA at %llx not read: its APB clock is stopped (CLKSTOP_CTRL %08x)\n",
 		    EXY_PMA_PA, stop);
 	} else {
-		vm_offset_t m = ml_io_map((vm_offset_t)EXY_PMA_PA, EXY_PMA_SIZE);
+		uint32_t pma_size = hc_soc->pma_size != 0 ? hc_soc->pma_size : EXY_PMA_SIZE;
+		vm_offset_t m = ml_io_map((vm_offset_t)EXY_PMA_PA, (pma_size + PAGE_MASK) & ~PAGE_MASK);
 
 		for (uint32_t lane = 0; m != 0 && lane < 2; lane++) {
+			if (PMA_TRSV(PMA_CDR_AFC, lane) + 4 > pma_size) {
+				hc_say("ufs: own: exynos: PMA lane %u not read: the PMA block is %u bytes and the lane's "
+				    "registers are past it (the 7420's PMA is 0x240 bytes, one lane's end)\n", lane, pma_size);
+				continue;
+			}
 #define PMA(r) (*(volatile uint32_t *)(m + PMA_TRSV(r, lane)) & 0xff)
 			uint32_t c8 = PMA(0xc8), r120 = PMA(0x120), r128 = PMA(0x128), r134 = PMA(0x134), afc = PMA(PMA_CDR_AFC);
 #undef PMA
@@ -3310,7 +3368,7 @@ hc_own_probe(const char *name, uint32_t mode, uint32_t step)
 	}
 	if (hc_soc == NULL) {
 		hc_soc = SOC_SHARED;
-		hc_say("ufs: own: ufs_native_soc=%s: no such controller (pci, sm7325, exynos9810, lga, lga-qemu)\n", name);
+		hc_say("ufs: own: ufs_native_soc=%s: no such controller (pci, sm7325, exynos9810, exynos7420, lga, lga-qemu)\n", name);
 		return false;
 	}
 	hc_slot_buffer = hc_soc->slot_buffer;

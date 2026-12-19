@@ -1,0 +1,107 @@
+# Galaxy S6 steps 2-3: display and storage, in code (not yet on a phone)
+
+Status: written against Samsung's Exynos 7420 kernel and device trees, gated and
+refusing safely when the boot state is not what it expects. Nothing here has run
+on an SM-G920F: there is no bootable zeroflte image yet (steps 0-1 built the
+SoC layer only), and the local checks that need a C compiler or the XNU fork
+checkout could not run in this environment (see "Checks" below).
+
+## Step 2: screen
+
+Two new drivers, both `default n` in `drivers/display/conf`, built only by the
+7420 fragment (`socs/exynos7420/configs/exynos7420.config`):
+
+- `drivers/display/dpu/hakios.exynos7420_decon.c` (`CONFIG_HAKIOS_EXYNOS7420_DPU`):
+  the scan-out API the display service calls (`hakios_scanout_*`), for DECON0
+  with its VPP blocks (the 7420 has no DPP/IDMA). The probe reads the DECON and
+  the window the boot loader left on, logs every window's channel, buffer and
+  OSD, and only proceeds if one window reads the boot framebuffer at the given
+  size in MIPI command mode with the HW trigger on.
+  - `fb_flip=1`: flips between three buffers of the panel's 1440x2560 (in the
+    DT's video region, after the boot framebuffer), masking the HW trigger and
+    protecting the window while the address changes, then the standalone
+    shadow update (DECON_UPDATE).
+  - `fb_dpp=1`: moves the window to the VG0 VPP (or reuses the boot window's
+    VPP), scaled to the panel with Catmull-Rom taps computed here, the size,
+    ratio, QoS, gating and alpha writes Samsung's VPP driver makes; registers
+    are read back, and the boot setup is restored on any error.
+  - Not done: `fb_psr` (left at the boot loader's trigger auto-mask) and
+    `fb_planes` (always refused: layers are blended on the processor).
+    DECON_CFRMID is returned as the refresh count and logged with
+    DECON_RRFRMID at the probe: which one counts frames is not established
+    from the sources and is for the phone's log to show.
+- `drivers/display/panel/hakios.s6e3ha0.c` (`CONFIG_HAKIOS_S6E3HA0`): the panel
+  on the 7420's DSIM0 (different registers from the S9's: PKTHDR 0x3C, PAYLOAD
+  0x40, RXFIFO 0x44, INTSRC bits 28/29/18). With `panel=1` it reads the panel
+  ID and MTP (44 bytes at C8) under the F0 key, decides HA2 vs HA0 from the ID
+  as Samsung's driver does (`lcdtype` masked), and registers the brightness:
+  the level's AID packet (B2) behind the F0/FC keys with both takes (F7 03,
+  F7 00), from `hakios.s6e3ha0_aid.h` (br_tbl and the RC/RE rows, generated
+  from Samsung's tables; see that file).
+  - Not done: the gamma worked out from the MTP (Samsung's dimming core) —
+    brightness here is the AID alone over the boot loader's gamma, so the
+    light moves from the boot level down. ELVSS (B6) and VINT (F4) supplies,
+    ACL, TSET and HBM are not touched. On an S6E3HA0 nothing is sent:
+    Samsung's dynamic driver sets no brightness on that panel either.
+  - `panel_sleep=1` maps iOS screen off/on to display off/sleep-in and
+    sleep-out/display-on (the bare sequences of Samsung's exit/display-on);
+    the halt blank uses the same exit. The entry points keep the
+    `hakios_s6e3ha8_*` names the common callers use.
+  - Boot args are the existing ones: `panel`, `panel_brightness`,
+    `panel_write` (0 = read-only diagnostics), `panel_sleep`,
+    `panel_gamma_log` (also reads CA and B2). No new names.
+
+Discrepancy reported, not chosen silently: the DT node is named
+`s6e3ha0_wqhd` with `type_of_ddi=<0>`, but Samsung's driver decides HA0 vs HA2
+from the panel ID passed as `lcdtype=` by its boot loader. This driver reads
+the ID itself and logs which panel it found; until a phone answers, which of
+the two a given SM-G920F carries (both were shipped) stays open.
+
+## Step 3: storage
+
+UFS is now a built block for this SoC (`tools/soc-check.py --status`:
+`exynos7420 built: ufs`), with an `exynos7420` entry in `hakios.ufshc.c`'s
+`hc_socs` table:
+
+- Same controller and vendor registers as the 9810's (HCI 0x15570000, vendor
+  0x15570100), 32-bit DMA, UTRLCLR clears with ones, PRDT entry sizes 12 and
+  the nexus type as `exynos_adopt` checks. The 7420's BSP sets no PRDT byte
+  granularity, so descriptor offsets are in dwords; the protector's data
+  unit is 4096 (FMP_BLK_SIZE in its tree). The PRDT entry size (128, type 3
+  as on the S9) is not sourced for this phone: own mode's layout read proves
+  or refuses it before anything carrying data, as on the S9.
+- No IO-coherency word: the 7420 BSP sets none (searched ufs-exynos.c), so
+  the header's coherency address and bits are the guessed zeros the checker
+  allows (`/* guess: ... */`), and `exynos_look` skips the read instead of
+  peeking address 0. This driver cleans/invalidates either way, as documented.
+- The blocks beside differ in size: UniPro is 0x200 bytes and the PMA 0x240
+  (DT), not the 9810's 0x8000/0x800. The new `unipro_size`/`pma_size` table
+  fields gate those reads so nothing is read past the smaller blocks; lane 1
+  of the PMA is past 0x240 and is reported, not read.
+- Own mode's memory is `video_ext` (0xF0E00000, 6 MB), the reserved-memory
+  region beside the display's video region, one request at a time
+  (`default_slots=1`) until the phone says more are safe.
+
+Not wired up: `ufs=3` also needs the loader's block service and the
+`ufs_native_soc=exynos7420` run needs a loader that leaves the controller up
+and a descriptor list to adopt (step 1-2 of own mode reads and refuses
+otherwise). The persistent-`/var` boot args (`system_apfs=ufs_SYSTEM`,
+`var_hfs=ufs_USERDATA_data`, `ufs_write=1`) are existing symbols, not yet set
+by any zeroflte defconfig: there is no `devices/zeroflte` layer yet, and no
+image is bootable from TWRP/S-Boot.
+
+## Checks
+
+Run locally (Windows, no C compiler): `tools/soc-check.py` (exit 0;
+`exynos7420 built: ufs`, 18 built blocks), `tools/arch-check.py` (exit 0;
+ufshc.c's allowance raised 3796 to 3854 in the same change, as
+`docs/architecture.md` prescribes), `tools/hakios-device.py check` (exit 0),
+`tools/hakios-config.py defconfig exynos7420` + `check` (exit 0),
+`tools/docs-check.py`, `git diff --check`, and `tools/boot-args.py --check`
+(exit 0, with `rm` on the path for its fork checkout).
+`tools/drivers-check.py`'s map and conf logic was run through its own
+functions (no problems): the tool itself compares paths with `/` joins and
+fails on Windows before reporting, with or without a fork checkout — an
+environment limit here, not a finding; CI on Linux runs it in full.
+`drivers/soc/exynos/hakios.soc_runtime.c` was regenerated; its header lives
+in the XNU fork and needs `tools/soc-runtime.py --fork` there.

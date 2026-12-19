@@ -17,6 +17,20 @@ static const struct hakios_soc soc_exynos2100 = {
 	.apm_sram_pa = (uint32_t)(0x02039000UL),
 };
 
+static const struct hakios_soc soc_exynos7420 = {
+	.name = "exynos7420",
+	.product_id = 0xE7420000u,
+	.7420_mem_ufs_pa = (uint32_t)(0xF0E00000UL),
+	.7420_mem_ufs_size = (uint32_t)(0x600000u),
+	.ufs_exy_sysreg_coh_bits = (uint32_t)(0x0u),
+	.ufs_hci_pa = (uint32_t)(0x15570000UL),
+	.ufs_pma_pa = (uint32_t)(0x15571800UL),
+	.ufs_pmu_phy_pa = (uint32_t)(0x105C0720UL),
+	.ufs_sysreg_coh_pa = (uint32_t)(0x0UL),
+	.ufs_unipro_pa = (uint32_t)(0x15571000UL),
+	.ufs_vs_pa = (uint32_t)(0x15570100UL),
+};
+
 static const struct hakios_soc soc_exynos850 = {
 	.name = "exynos850",
 	.product_id = 0xE3830000u,
@@ -43,9 +57,13 @@ static const struct hakios_soc soc_exynos9810 = {
 	.acpm_sram_size = (uint32_t)(0x30000),
 	.apm_mbox_pa = (uint32_t)(0x14100000UL),
 	.apm_sram_pa = (uint32_t)(0x02039000UL),
+	.cmu_cmgp_pa = (uint32_t)(0x14200000UL),
+	.cmu_peric1_pa = (uint32_t)(0x10800000UL),
 	.decon_pa = (uint32_t)(0x16030000UL),
 	.dpp_pa = (uint32_t)(0x16020000UL),
 	.dpu_dma_pa = (uint32_t)(0x16070000UL),
+	.gpio_peric0_pa = (uint32_t)(0x10430000UL),
+	.gpio_peric1_pa = (uint32_t)(0x10830000UL),
 	.ufs_exy_sysreg_coh_bits = (uint32_t)(0x300u),
 	.ufs_hci_pa = (uint32_t)(0x11120000UL),
 	.ufs_pma_pa = (uint32_t)(0x11124000UL),
@@ -90,6 +108,7 @@ static const struct hakios_soc soc_gs101 = {
 
 static const struct hakios_soc *const socs[] = {
 	&soc_exynos2100,
+	&soc_exynos7420,
 	&soc_exynos850,
 	&soc_exynos8895,
 	&soc_exynos9810,
