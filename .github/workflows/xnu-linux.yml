@@ -146,6 +146,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends gcc-aarch64-linux-gnu
           CROSS=aarch64-linux-gnu- sh xnuloader/sboot/zeroflte/build.sh
           cp xnuloader/sboot/zeroflte/out/probe.Image out/probe-zeroflte.Image
+          cp xnuloader/sboot/zeroflte/out/loader.Image out/loader-zeroflte.Image
 
       - name: Loader (xnuloader/build.sh)
         # identity.h comes from the device tree of the builder's own IPSW (xnuloader/mkidentity.sh);

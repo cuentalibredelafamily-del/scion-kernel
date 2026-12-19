@@ -222,3 +222,22 @@ built hakios-kernel-zeroflte is a Mach-O; packaging it into a SWEETXNU v1
 payload (and producing a small zeroflte ADT/boot-args payload) is the next gap
 before this loader can boot XNU on hardware. This is compile-checked in CI, not
 hardware-tested.
+
+To package a bootable test image (host-side only; do **not** flash without the
+owner's explicit go and a fresh RECOVERY backup):
+
+`sh
+# 1) build ADT + SWEETXNU payload from the CI-built Mach-O
+python3 tools/ios27/mkpayload_zeroflte.py hakios-kernel-zeroflte out/zeroflte.xnupayload --cpus 1
+# 2) append payload to the loader and pack into a zeroflte RECOVERY image
+python3 xnuloader/sboot/zeroflte/pack-boot.py pack \
+  backups/recovery-sda6-original.img \
+  xnuloader/sboot/zeroflte/out/loader.Image \
+  out/recovery-zeroflte-xnu.img \
+  --append out/zeroflte.xnupayload
+`
+
+mkadt_zeroflte.py is a bring-up ADT (7420 DT + probe facts; conservative 2 GiB
+DRAM window 0x40000000..0xC0000000, GICv2 0x11001000/0x11002000, 8 CPUs listed
+A53-first per the DT / MIDR part D03 probe fact, S-Boot framebuffer). It is not
+a complete iOS device tree; first boot target is entry+log, not userland.
