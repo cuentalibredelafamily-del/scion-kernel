@@ -1,4 +1,4 @@
-﻿#!/bin/sh
+#!/bin/sh
 # Build the zeroflte stage-0 handoff probe: out/probe.Image, a raw arm64 Image
 # (position independent, header fields filled in by pack-boot.py). Ported from
 # ../build.sh (starlte). No packaging or flashing here.

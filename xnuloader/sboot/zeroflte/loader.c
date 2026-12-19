@@ -162,19 +162,9 @@ static const char *payload_bad(const struct payload *p, uint64_t length)
     return 0;
 }
 
-static uint64_t payload_end(const struct payload *p)
-{
-    uint64_t end = __builtin_offsetof(struct payload, segs) + p->nsegs * sizeof(struct payload_seg);
-    if (p->adt_off + p->adt_size > end)
-        end = p->adt_off + p->adt_size;
-    for (uint32_t i = 0; i < p->nsegs; ++i)
-        if (p->segs[i].file_off + p->segs[i].file_size > end)
-            end = p->segs[i].file_off + p->segs[i].file_size;
-    return end;
-}
-
 static int find_payload(uintptr_t fdt, uintptr_t *rs_out, uintptr_t *re_out)
 {
+    extern char _start[], _image_end[];
     uint64_t image_size = *(volatile uint64_t *)(uintptr_t)(_start + 16);
     uintptr_t rs = (uintptr_t)_image_end;
     uintptr_t re = (uintptr_t)_start + image_size;
@@ -193,8 +183,6 @@ static int find_payload(uintptr_t fdt, uintptr_t *rs_out, uintptr_t *re_out)
     }
     return -1;
 }
-
-extern char _start[], _image_end[];
 
 static int overlaps(uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1)
 {
