@@ -1,13 +1,18 @@
 /* SPDX-License-Identifier: GPL-2.0-only
  * zeroflte stage-0 probe: paint the screen, print the S-Boot handoff on the
- * firmware framebuffer (0xe2a00000, uniLoader board-zeroflte.c), wait out the
- * countdown, then return so probe.S halts. Ported from ../probe.c (starlte).
+ * firmware framebuffer (0xe2a00000, uniLoader board-zeroflte.c), the DECON,
+ * DSIM and VG0 registers as S-Boot left them, wait out the countdown (long
+ * enough to photograph), then return so probe.S reboots normally. Ported
+ * from ../probe.c (starlte); register lines are the additions.
  */
 #include <stdint.h>
 #include "../fdt.h"
 #include "fbtext.h"
 
-#define HOLD_S 45U
+#define HOLD_S 120U
+#define DECON0_PA 0x13930000UL
+#define DSIM0_PA 0x13900000UL
+#define VG0_PA 0x13E02000UL
 
 static uint64_t counter(void)
 {
@@ -44,6 +49,43 @@ void zero_probe_main(uintptr_t fdt, uint64_t el, uint64_t sctlr, uint64_t image)
     zero_fb_hex(row++, "ISAR0", isar0);
     zero_fb_hex(row++, "CNTFRQ", freq);
     zero_fb_hex(row++, "TRIG", trig_before);
+    {
+        volatile uint32_t *decon = (volatile uint32_t *)DECON0_PA;
+        volatile uint32_t *dsim = (volatile uint32_t *)DSIM0_PA;
+        volatile uint32_t *vg0 = (volatile uint32_t *)VG0_PA;
+        static const char *const wincon_label[] = { "WINCON0", "WINCON1", "WINCON2", "WINCON3",
+                                                    "WINCON4", "WINCON5", "WINCON6" };
+        static const char *const winadd_label[] = { "WINADD0", "WINADD1", "WINADD2", "WINADD3",
+                                                    "WINADD4", "WINADD5", "WINADD6" };
+        unsigned on = 0;
+
+        zero_fb_hex(row++, "VIDCON0", decon[0x0000 / 4]);
+        zero_fb_hex(row++, "VIDOUT0", decon[0x0004 / 4]);
+        zero_fb_hex(row++, "TRIGCON", decon[0x06B0 / 4]);
+        zero_fb_hex(row++, "WINCHMAP", decon[0x0040 / 4]);
+        zero_fb_hex(row++, "DECONUPD", decon[0x0710 / 4]);
+        zero_fb_hex(row++, "CFRMEID", decon[0x0714 / 4]);
+        zero_fb_hex(row++, "RRFRMEID", decon[0x0718 / 4]);
+        for (unsigned w = 0; w < 7; w++) {
+            uint32_t wincon = decon[(0x0050 + 4 * w) / 4];
+
+            if (wincon & 1U) {
+                on++;
+                zero_fb_hex(row++, wincon_label[w], wincon);
+                zero_fb_hex(row++, winadd_label[w], decon[(0x0080 + 0x10 * w) / 4]);
+            }
+        }
+        if (!on)
+            zero_fb_text(row++, "NO WINDOWS ON");
+        zero_fb_hex(row++, "DSIMSTAT", dsim[0x0004 / 4]);
+        zero_fb_hex(row++, "DSIMCONF", dsim[0x0018 / 4]);
+        zero_fb_hex(row++, "DSIMINT", dsim[0x0034 / 4]);
+        zero_fb_hex(row++, "VGENABLE", vg0[0x0000 / 4]);
+        zero_fb_hex(row++, "VGINCON", vg0[0x0008 / 4]);
+        zero_fb_hex(row++, "VGSRCSZ", vg0[0x0010 / 4]);
+        zero_fb_hex(row++, "VGIMGSZ", vg0[0x0018 / 4]);
+        zero_fb_hex(row++, "VGBASEY0", vg0[0x0074 / 4]);
+    }
     if (fdt && !(fdt & 7) && fdt_chosen_u64(fdt, "linux,initrd-start", &start) &&
         fdt_chosen_u64(fdt, "linux,initrd-end", &end)) {
         zero_fb_hex(row++, "INITRD", start);
@@ -64,9 +106,10 @@ void zero_probe_main(uintptr_t fdt, uint64_t el, uint64_t sctlr, uint64_t image)
             return;
         unsigned left = HOLD_S - (unsigned)elapsed;
         if (left != shown) {
-            char line[] = "HOLD 45 S - FORCE OFF OK";
-            line[5] = (char)('0' + left / 10);
-            line[6] = (char)('0' + left % 10);
+            char line[] = "REBOOT IN 000 S";
+            line[10] = (char)('0' + left / 100);
+            line[11] = (char)('0' + (left / 10) % 10);
+            line[12] = (char)('0' + left % 10);
             zero_fb_text(row + 1, line);
             shown = left;
         }
