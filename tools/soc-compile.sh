@@ -21,6 +21,7 @@ for s in "${socs[@]}"; do
 	else
 		echo "soc-compile: $s: FAILED, soc-compile-$s.log"
 		grep -E ' error:' "soc-compile-$s.log" | head -5
+		tail -15 "soc-compile-$s.log"
 		fail=$((fail + 1))
 	fi
 done

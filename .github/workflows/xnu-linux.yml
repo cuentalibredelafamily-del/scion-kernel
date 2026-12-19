@@ -155,6 +155,7 @@ jobs:
             build.log
             device-compile-starlte.log
             device-compile-zeroflte.log
+            soc-compile-*.log
             xnu-deps/*.log
           retention-days: 7
 
