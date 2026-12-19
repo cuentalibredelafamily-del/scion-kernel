@@ -113,10 +113,20 @@ device tree, `/proc/iomem`, framebuffer and by-name partitions:
   SYSTEM sda15 (~8.9 GiB), USERDATA sda19 (~21.9 GiB); the UFS is 32 GB.
 - This Android kernel has no `/dev/mem` (CONFIG_DEVKMEM off): MMIO register
   reads from Android are impossible, so register-level evidence comes from
-  our own kernel's probe logs later. It also exposes no kexec sysctls:
-  kexec entry from booted Android is out; the kexec question is re-checked
-  inside TWRP, and otherwise the first entry is a RECOVERY image (backed
-  up first), as in the plan's Fase 3.
+  our own kernel's probe logs later. It also exposes no kexec sysctls.
+- Re-checked inside the phone's TWRP (3.3.1-0, kernel
+  3.10.61-twrp-zeroflte-eur-1.7 of 2016): also no `/dev/mem`, no kexec
+  sysctls or binary. So the first entry is not kexec from either system: it
+  is an `ANDROID!` boot image in RECOVERY (what the current recovery
+  partition already is: page 2048, kernel 17 MiB at `0x10008000`, ramdisk
+  at `0x11000000`, tags at `0x10f00000`), loaded by S-Boot with a small
+  loader stub as the kernel entry handing our XNU its payload — the
+  `xnuloader/sboot` shape, to be written for this phone.
+- The current RECOVERY (sda6, 34 MiB) was backed up read-only before
+  anything else: exact-size copy kept off-repo, sha256
+  `95f9770ef063fd144b4c1464695ab78934a3d446d39194d84e36d45c1dd99bd5`.
+  (Over `adb exec-out` this old adbd mixes dd's stderr into the stream;
+  `dd` to a file on the phone plus `adb pull` is exact.)
 
 ## Checks
 
