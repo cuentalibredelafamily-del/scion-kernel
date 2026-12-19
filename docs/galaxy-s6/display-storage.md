@@ -90,6 +90,34 @@ otherwise). The persistent-`/var` boot args (`system_apfs=ufs_SYSTEM`,
 by any zeroflte defconfig: there is no `devices/zeroflte` layer yet, and no
 image is bootable from TWRP/S-Boot.
 
+## Fase 0: the real phone, read-only (2026-12-19)
+
+SM-G920F (`zerofltexx`) over adb root, booted Android 11 on a custom
+3.10.108 kernel (`Hyper-Perf-flx`), not TWRP. Read-only dumps of the live
+device tree, `/proc/iomem`, framebuffer and by-name partitions:
+
+- Confirmed against `socs/exynos7420`: DECON0 `0x13930000` (0x10000), DSIM0
+  `0x13900000`, the four VPP blocks at `0x13E02000`-`0x13E05000` with their
+  SYSMMUs at `0x13E20000`/`0x13E30000`, UFS HCI/VS/UniPro/protector/PMA/PMU
+  exactly as the header has them. Live DT: `ip_ver=2`, `max_win=7`,
+  `psr_mode=2` (MIPI command), `trig_mode=0` (HW), `dsi_mode=0`, 4 lanes.
+  Reserved-memory: video `0xE2A00000+0xE400000`, video_ext
+  `0xF0E00000+0x600000`, mfc_fw `0xE2800000+0x200000`, iram_vector
+  `0xF2A00000+0x200000`, sss_debug `0xF2C00000+0x100000` — all as the sources
+  say. RAM is `0x40000000`-`0xFE800000` in 512 MB chunks (the top 24 MB is
+  not RAM: TrustZone/firmware). Android's fb0: 1440x2560, stride 5760.
+- **The plan's partition indices are wrong for this phone's GPT** (the plan
+  copied the generic Samsung table). Live by-name map (authoritative):
+  BOTA0 sda1, BOTA1 sda2, EFS sda3, PARAM sda4, BOOT sda5 (28 MiB),
+  RECOVERY sda6 (34 MiB), RADIO sda8, PERSISTENT sda11, VENDOR sda17,
+  SYSTEM sda15 (~8.9 GiB), USERDATA sda19 (~21.9 GiB); the UFS is 32 GB.
+- This Android kernel has no `/dev/mem` (CONFIG_DEVKMEM off): MMIO register
+  reads from Android are impossible, so register-level evidence comes from
+  our own kernel's probe logs later. It also exposes no kexec sysctls:
+  kexec entry from booted Android is out; the kexec question is re-checked
+  inside TWRP, and otherwise the first entry is a RECOVERY image (backed
+  up first), as in the plan's Fase 3.
+
 ## Checks
 
 Compiled and linked in CI: the fork's `xnu-linux` workflow (run 50524343143,

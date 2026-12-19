@@ -9,9 +9,11 @@ Status: approved 2026-12-18. Base: `Scion-Project/scion-kernel` (fork
 - SoC: Samsung Exynos 7420 (`S5E7420`), 4x Cortex-A57 2.1 GHz + 4x Cortex-A53 1.5 GHz, ARMv8-A.
 - GPU: ARM Mali-T760 MP8, Midgard v5. Open driver: Panfrost (Mesa), OpenGL ES 3.1 only
   (no Vulkan/PanVK on Midgard; Metal cannot use the Vulkan path).
-- RAM: 3 GB LPDDR4. Storage: 32/64/128 GB UFS 2.0 (`15570000.ufs`), partitions:
-  BOTA0 `sda1`, BOTA1 `sda2`, EFS `sda3`, BOOT `sda8`, RECOVERY `sda9`, SYSTEM `sda18`,
-  USERDATA `sda21`.
+- RAM: 3 GB LPDDR4. Storage: 32/64/128 GB UFS 2.0 (`15570000.ufs`). Partition
+  indices on the real SM-G920F (live by-name map, Fase 0 in
+  [display-storage.md](display-storage.md); names are authoritative):
+  BOTA0 `sda1`, BOTA1 `sda2`, EFS `sda3`, PARAM `sda4`, BOOT `sda5`, RECOVERY `sda6`,
+  RADIO `sda8`, PERSISTENT `sda11`, SYSTEM `sda15`, VENDOR `sda17`, USERDATA `sda19`.
 - Display: 5.1" 2560x1440 Super AMOLED. Touch: STMicroelectronics FT6BH.
 - Wi-Fi/BT: Broadcom BCM4358 (Samsung 3853B5 module), 802.11ac 2x2 + BT 4.1.
 - Audio: Wolfson/Cirrus WM1840 codec ("Pacific") + Maxim MAX98505 amp.
