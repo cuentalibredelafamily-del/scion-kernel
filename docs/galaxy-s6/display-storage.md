@@ -342,3 +342,44 @@ INFORM3 alone: the early-exit/checkpoint return to the loader (or
 making the kernel's own reset path write the normal-boot INFORM3)
 needs to cover a reset issued from inside XNU/EL3, not just from
 the loader.
+
+
+## Diagnostic return path (loader v9-v16, 2026-12-21)
+
+The loader now has a return channel from the kernel and an automatic
+way back to the system, and each piece was photographed on the phone:
+
+- **Return stub.** The loader scans the copied kernel for the
+  `XNULDRST` slot (as `xnuloader/loader.c` does), patches stub PA,
+  checkpoint (`DIAG_CHECKPOINT`, 4 = before the MMU enable) and slide.
+  `diag_trampoline` (loader.S) drops the MMU and tail-calls
+  `zero_diag_c` with the kernel's registers (log PA/len, reason,
+  ESR, ELR, FAR): it paints reason/registers plus the kernel log tail,
+  holds 20 s and reboots.
+- **INFORM3 is the boot-mode request, not /misc** (there is no misc
+  partition on this phone): Samsung's `sec_reboot.c` writes INFORM2
+  `0x12345678` + INFORM3 `0x12345670 | mode`, and S-Boot re-reads it on
+  every reset. The loader consumes it at entry, and the attempt marker
+  below covers firmware that restores it (photographed `INFORM3 IN
+  0x12345674` on an entry the loader had already consumed).
+- **Attempt marker.** `LOG_BASE+0xF00` is written right before the
+  jump; on the next entry, if still set, loader.S reboots to the
+  system instead of trying the kernel again. DRAM survives warm
+  resets; a system boot clears it. One failed attempt per entry.
+- **Rescue core.** Before the jump the loader starts the second A53
+  (`PSCI CPU_ON` via SMC: photographed `MPIDR 0x80000100`, `ON64 0`,
+  `RESCUE ARMED`). It polls a cancel flag against a 90 s CNTPCT
+  deadline (24 MHz fallback: CNTFRQ_EL0 reads 0 here) and resets the
+  phone to the system on a silent hang. Its wait loop must spin, not
+  `wfe` (a fresh core has no pending event). v15 returned to Android
+  by itself ~2 min after the jump with no button presses.
+- **The stub first died on ARMv8.1 instructions**: `msr PAN/UAO` are
+  UNDEFINED on the A53/A57 (v8.0), so the red screen never appeared
+  even for the early-exception path. Removed for this loader (it never
+  returns to UEFI). The kernel itself detects PAN at runtime
+  (`hakios_cpu_has_pan`).
+
+What is still open: whether XNU reaches checkpoint 4 (the red screen
+with `REASON 2 CODE 4`) or hangs earlier; the next run's photo decides
+it. A `RESCUE ON`-style status is in INFORM2/INFORM3/PSCI lines on the
+loader screen.
