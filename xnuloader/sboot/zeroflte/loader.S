@@ -246,7 +246,8 @@ rescue_entry:
     mrs x13, cntpct_el0
     cmp x13, x19
     b.hs 2f                      /* deadline reached: fire */
-    wfe
+    yield                        /* spin, not wfe: a just-started core may
+                                  * have no pending event to wake it */
     b 1b
 2:  /* PMU 0x105C0000: INFORM2 magic, INFORM3 normal boot, SWRESET. */
     ldr x0, =0x105C0000
