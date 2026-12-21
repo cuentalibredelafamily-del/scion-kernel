@@ -196,7 +196,12 @@ rescue_entry:
     add x9, x9, :lo12:rescue_stack_top
     mov sp, x9
     mrs x10, cntfrq_el0
-    mov x11, #90                 /* seconds; keep the comment above in sync */
+    cbnz x10, 4f                 /* CNTFRQ_EL0 reads 0 on this SoC at boot
+                                  * (exynos7420.dtsi timer clock-frequency):
+                                  * without the fallback the deadline is
+                                  * "now" and the rescue fires instantly. */
+    ldr x10, =24000000
+4:  mov x11, #90                 /* seconds; keep the comment above in sync */
     madd x11, x11, x10, xzr
     mrs x12, cntpct_el0
     add x19, x12, x11            /* deadline */
