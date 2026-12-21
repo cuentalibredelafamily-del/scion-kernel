@@ -50,7 +50,14 @@ entry:
     dsb sy
     /* Diagnostic stage 0: paint the first MiB of the framebuffer magenta
      * with bare asm, before any C runs. Seen = S-Boot jumped to our entry;
-     * not seen = the image never ran (load/header problem). */
+     * not seen = the image never ran (load/header problem). The DECON HW
+     * trigger must be armed first (0x2058 at 0x139306B0, uniLoader): with
+     * it off, CPU writes never reach the panel and the S-Boot splash
+     * stays frozen no matter what we draw (the v4-v6 invisibility). */
+    ldr x9, =0x139306B0
+    ldr w11, =0x00002058
+    str w11, [x9]
+    dsb sy
     ldr x9, =0xE2A00000
     add x10, x9, #0x100000
     ldr w11, =0xFFFF00FF

@@ -209,6 +209,10 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
     unsigned row = 0;
 
     (void)log; /* we use our own fixed log page for 7420 */
+    /* Arm the DECON HW trigger before drawing: without it CPU writes
+     * never reach the panel (fbtext.c, uniLoader). The probe calls this
+     * too; missing it here made v4-v6 run invisibly behind the splash. */
+    zero_fb_enable();
     zero_fb_fill(0xFF071821u); /* deep teal: distinct from probe v2 */
 
     zero_fb_text(row++, "ZEROFLTE XNU LOAD");
