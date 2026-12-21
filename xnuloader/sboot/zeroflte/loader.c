@@ -32,6 +32,8 @@
 #define RESCUE_FLAG_ADDR (LOG_BASE + 0x800UL)
 #define RESCUE_MPIDR     0x101ULL   /* second Cortex-A53 (exynos7420.dtsi cpu@101) */
 #define PSCI_CPU_ON_64   0xC4000003ULL
+#define PSCI_CPU_ON_32   0x84000003ULL
+#define PSCI_VERSION     0x84000000ULL
 #define DRAM_LOW       0x40000000UL
 #define DRAM_END       0xFE800000UL /* conservative end below the video reserved-memory */
 #define PAGE_SIZE      4096UL
@@ -311,17 +313,31 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
         __asm__ volatile("wfe");
 }
 
-/* PSCI CPU_ON via SMC (7420 EL3 firmware; DT enable-method "psci").
- * Returns the firmware status in x0 (0 = success). */
-static long psci_cpu_on(uint64_t mpidr, uint64_t entry_pa)
+/* PSCI call via SMC (7420 EL3 firmware; exynos7420_evt0.dtsi: method
+ * "smc", cpu_on 0xC4000003). Returns the firmware's x0. */
+static long psci_call(uint64_t fn, uint64_t a1, uint64_t a2, uint64_t a3)
 {
-    register uint64_t x0 __asm__("x0") = PSCI_CPU_ON_64;
-    register uint64_t x1 __asm__("x1") = mpidr;
-    register uint64_t x2 __asm__("x2") = entry_pa;
-    register uint64_t x3 __asm__("x3") = 0;
+    register uint64_t x0 __asm__("x0") = fn;
+    register uint64_t x1 __asm__("x1") = a1;
+    register uint64_t x2 __asm__("x2") = a2;
+    register uint64_t x3 __asm__("x3") = a3;
 
-    __asm__ volatile("smc #0" : "+r" (x0) : "r" (x1), "r" (x2), "r" (x3) : "memory");
+    __asm__ volatile("smc #0" : "+r" (x0) : "r" (x1), "r" (x2), "r" (x3)
+                      : "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12",
+                        "x13", "x14", "x15", "x16", "x17", "memory");
     return (long)x0;
+}
+
+/* Try the 64-bit PSCI CPU_ON, then the 32-bit one (a PSCI 0.1 monitor has
+ * only that). Returns 0 if either was granted, else the 64-bit status. */
+static long psci_cpu_on(uint64_t mpidr, uint64_t entry_pa, long *on32)
+{
+    long r = psci_call(PSCI_CPU_ON_64, mpidr, entry_pa, 0);
+
+    *on32 = 0x7fffffff;
+    if (r != 0)
+        *on32 = psci_call(PSCI_CPU_ON_32, mpidr, entry_pa, 0);
+    return r;
 }
 
 extern char rescue_entry[];
@@ -471,20 +487,48 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
             /* Arm the rescue core (loader.S): if the kernel hangs
              * silently -- no exception, no checkpoint return -- it
              * reboots the phone to the system after its timeout with
-             * no button presses. Failure here only loses that safety
-             * net; the jump proceeds either way. */
+             * no button presses. If it cannot be armed we do NOT jump:
+             * a hang would then leave the phone stuck with no way out
+             * but Download Mode, so the loader reboots to the system
+             * itself after a hold long enough to photograph why. */
             {
                 uintptr_t rescue_pa = (uintptr_t)_start +
                     ((uintptr_t)rescue_entry - (uintptr_t)_start);
-                long on;
+                uint64_t me = LOGP[22];
+                uint64_t target = (me & 0xff) != 1 ? RESCUE_MPIDR : 0x102ULL; /* never our own core */
+                long on32, on;
 
+                zero_fb_hex(row++, "INFORM2 IN", LOGP[20]);
+                zero_fb_hex(row++, "INFORM3 IN", LOGP[21]);
+                zero_fb_hex(row++, "MPIDR", me);
+                zero_fb_hex(row++, "PSCI VER", (uint64_t)(int64_t)psci_call(PSCI_VERSION, 0, 0, 0));
+                zero_fb_hex(row++, "AFFINITY", (uint64_t)(int64_t)psci_call(0xC4000004ULL, target, 0, 0));
+                zero_fb_hex(row++, "TARGET", target);
                 *(volatile uint64_t *)RESCUE_FLAG_ADDR = 0;
                 __asm__ volatile("dc cvac, %0" :: "r" ((uintptr_t)RESCUE_FLAG_ADDR) : "memory");
                 __asm__ volatile("dsb sy" : : : "memory");
-                on = psci_cpu_on(RESCUE_MPIDR, rescue_pa);
-                zero_fb_hex(row++, "RESCUE ON", (uint64_t)(int64_t)on);
-                if (on != 0)
-                    zero_fb_text(row++, "RESCUE FAILED - CONTINUE");
+                on = psci_cpu_on(target, rescue_pa, &on32);
+                zero_fb_hex(row++, "ON64", (uint64_t)(int64_t)on);
+                zero_fb_hex(row++, "ON32", (uint64_t)(int64_t)on32);
+                if (on != 0 && on32 == 0)
+                    on = 0; /* the 32-bit call started the core (rescue_entry is 32-bit clean) */
+                if (on != 0) {
+                    zero_fb_text(row++, "NO RESCUE: SKIP JUMP");
+                    zero_fb_text(row++, "PMU REBOOT IN 60 S");
+                    wait_s(60);
+                    {
+                        volatile uint32_t *pmu = (volatile uint32_t *)0x105C0000UL;
+
+                        pmu[0x808 / 4] = 0x12345678U;
+                        pmu[0x80C / 4] = 0x12345670U;
+                        __asm__ volatile("dsb sy" : : : "memory");
+                        pmu[0x400 / 4] = 1;
+                        __asm__ volatile("dsb sy" : : : "memory");
+                    }
+                    for (;;)
+                        __asm__ volatile("wfe");
+                }
+                zero_fb_text(row++, "RESCUE ARMED");
             }
             log_set(10, 5);
             log_set(15, entry_pa);

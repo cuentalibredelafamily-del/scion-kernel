@@ -41,8 +41,12 @@ entry:
     mrs x21, sctlr_el1
     /* Consume any pending boot-mode request (see header): PMU 0x105C0000,
      * INFORM2 = 0x12345678, INFORM3 = 0x12345670 (normal). Done first, so
-     * even a hang in the C below resets to the system, not back here. */
+     * even a hang in the C below resets to the system, not back here.
+     * The values as S-Boot left them are kept for the log (x23/x24). */
     ldr x0, =0x105C0000
+    ldr w23, [x0, #0x808]
+    ldr w24, [x0, #0x80c]
+    mrs x25, mpidr_el1
     ldr w14, =0x12345678
     str w14, [x0, #0x808]
     ldr w14, =0x12345670
@@ -87,6 +91,9 @@ entry:
     str x19, [x13, #24]
     adr x14, _start
     str x14, [x13, #32]
+    str x23, [x13, #160]         /* log[20] INFORM2 as S-Boot left it */
+    str x24, [x13, #168]         /* log[21] INFORM3 */
+    str x25, [x13, #176]         /* log[22] this core's MPIDR */
     adrp x14, stack_top
     add x14, x14, :lo12:stack_top
     mov sp, x14
