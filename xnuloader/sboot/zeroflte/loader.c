@@ -208,10 +208,11 @@ static int overlaps(uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1)
  * (reason 1), a LOADER_CHECKPOINT stop (reason 2), a panic/orderly
  * return (reason 0) or `loader_return_after=N` hand the kernel log back
  * to diag_trampoline (loader.S) instead of spinning invisibly.
- * DIAG_CHECKPOINT = 5 stops at the last start.s checkpoint (after the
- * MMU enable in common_start): diagnostic bisection, set 0 to disable.
+ * DIAG_CHECKPOINT stops at that start.s checkpoint: diagnostic
+ * bisection (5 = after MMU enable, 4 = before it, 3 = after bootstrap
+ * tables, 2/1 = start_first_cpu entry), set 0 to disable.
  */
-#define DIAG_CHECKPOINT 5ULL
+#define DIAG_CHECKPOINT 4ULL
 extern char diag_trampoline[];
 
 static uint64_t patch_stub_slot(uint64_t win_lo, uint64_t win_hi, uint64_t stub_pa, uint64_t slide)
