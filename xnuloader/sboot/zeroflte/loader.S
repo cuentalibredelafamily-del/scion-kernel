@@ -48,6 +48,16 @@ entry:
     ldr w14, =0x12345670
     str w14, [x0, #0x80c]
     dsb sy
+    /* Diagnostic stage 0: paint the first MiB of the framebuffer magenta
+     * with bare asm, before any C runs. Seen = S-Boot jumped to our entry;
+     * not seen = the image never ran (load/header problem). */
+    ldr x9, =0xE2A00000
+    add x10, x9, #0x100000
+    ldr w11, =0xFFFF00FF
+3:  str w11, [x9], #4
+    cmp x9, x10
+    b.lo 3b
+    dsb sy
     /* Log page at 0xC0100000 (7420 DRAM, above the payload window's
      * 0x40000000..0xC0000000 so the kernel never reuses it; /pram panic log
      * sits just below at 0xC0000000). Keep in step with loader.c LOG_BASE. */

@@ -153,10 +153,10 @@ static void fail(unsigned row, const char *msg, uint64_t code)
 {
     zero_fb_text(row, msg);
     zero_fb_hex(row + 1, "CODE", code);
-    zero_fb_text(row + 3, "PMU REBOOT IN 10 S");
+    zero_fb_text(row + 3, "PMU REBOOT IN 60 S - PHOTO ME");
     log_set(10, 0xff);
     log_set(11, code);
-    wait_s(10);
+    wait_s(60); /* diagnostic: long enough to photograph the reason */
 }
 
 static const char *payload_bad(const struct payload *p, uint64_t length)
@@ -212,7 +212,7 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
     zero_fb_fill(0xFF071821u); /* deep teal: distinct from probe v2 */
 
     zero_fb_text(row++, "ZEROFLTE XNU LOAD");
-    zero_fb_text(row++, "PHYSICAL COMBO ONLY");
+    zero_fb_text(row++, "DIAG STAGE 1 - C ENTERED");
     zero_fb_hex(row++, "EL", el >> 2);
     zero_fb_hex(row++, "SCTLR", sctlr);
     zero_fb_hex(row++, "FDT", fdt);
@@ -223,6 +223,9 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
     log_set(2, sctlr);
     log_set(3, fdt);
     log_set(4, (uintptr_t)_start);
+
+    zero_fb_text(row++, "DIAG HOLD 5S");
+    wait_s(5); /* diagnostic: stage 1 is on screen now */
 
     if (find_payload(fdt, &rs, &re) != 0) {
         fail(row, "NO SWEETXNU PAYLOAD", 0);
@@ -317,7 +320,9 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
             }
             zero_fb_hex(row++, "ENTRY", entry_pa);
             zero_fb_hex(row++, "BOOTARGS", ba_pa);
-            zero_fb_text(row++, "JUMP TO XNU");
+            zero_fb_text(row++, "JUMP TO XNU - DIAG HOLD 15S");
+            wait_s(15); /* diagnostic: photograph this, then we jump */
+            zero_fb_text(row++, "JUMPING NOW");
             log_set(10, 5);
             log_set(15, entry_pa);
             log_set(16, p->nsegs);
