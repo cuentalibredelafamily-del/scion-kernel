@@ -320,3 +320,25 @@ return) or the Samsung UART, to see where in `start.s`/`arm_init`
 it stops. RAM-resident logs (loader page, `/pram`) cannot be read
 back afterwards: neither Android nor TWRP on this phone exposes
 `/dev/mem`.
+
+
+### Loop escape after the first jump (2026-12-21)
+
+After the v8 jump the phone re-entered the loader text on resets
+instead of returning to Android, so the INFORM3 consumption alone
+does not explain the whole loop once XNU has run (whether the EL3
+firmware restores the recovery request on a PSCI reset, or held keys
+kept re-triggering entry, was not isolated — the owner's Home button
+also intermittently failed to register, dust-related, which defeated
+several combo attempts). Escape used the proven path: Download Mode
+(VolDown+Home+Power held through resets until the scan caught Home,
+after cleaning the button) + Odin AP =
+`recovery-zeroflte-fixed.tar.md5` (USTAR, MD5 verified host-side,
+member `recovery.img` = the backed-up TWRP). TWRP booted, RECOVERY
+re-verified byte-for-byte (`95f9770e...`), and the phone then
+rebooted cleanly to Pixel Experience (`boot_completed=1`). The
+loader-side fix for the next attempt must therefore not rely on
+INFORM3 alone: the early-exit/checkpoint return to the loader (or
+making the kernel's own reset path write the normal-boot INFORM3)
+needs to cover a reset issued from inside XNU/EL3, not just from
+the loader.
