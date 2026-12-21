@@ -181,8 +181,10 @@ halt:                        /* reached only if the reset did not take */
     .global diag_trampoline
 diag_trampoline:
     msr daifset, #15
-    .inst 0xd500409f             /* msr PAN, #0 */
-    .inst 0xd500407f             /* msr UAO, #0 */
+    /* No `msr PAN`/`msr UAO` here: the 7420's Cortex-A53/A57 are ARMv8.0
+     * and those registers do not exist -- the undefined instruction
+     * took the exception vector and the return was never painted
+     * (v15). This stub never goes back to UEFI, so neither is needed. */
     mrs x9, sctlr_el1
     bic x9, x9, #1               /* MMU off */
     bic x9, x9, #4               /* data cache off */
