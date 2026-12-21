@@ -6,9 +6,18 @@
  * x0 = boot_args PA, MMU and caches off (S-Boot state), like xnu_boot.S.
  *
  * On failure it shows the reason and reboots normally through the PMU
- * (SWRESET, INFORM normal boot: regs-pmu-exynos7420.h). Enter it only by the
- * physical Recovery combo (Volume Up + Home + Power), which sets no /misc BCB,
- * so a failure or the PMU reboot returns to the system instead of looping.
+ * (SWRESET, INFORM normal boot: regs-pmu-exynos7420.h).
+ *
+ * Boot-mode consumption: this phone has no /misc partition. Android asks
+ * for recovery by writing the PMU INFORM registers (INFORM2 = 0x12345678,
+ * INFORM3 = 0x12345670 | REBOOT_MODE_RECOVERY, sec_reboot.c in Samsung's
+ * kernel), and S-Boot re-reads them on every reset, so a request nobody
+ * clears re-enters this loader forever (the probe v1 loop). Entry
+ * therefore immediately rewrites INFORM3 to the normal-boot value
+ * (prefix | REBOOT_MODE_NONE) Android itself writes for an ordinary
+ * reboot: any later reset -- loader failure, XNU hang, force-off --
+ * boots the system instead of looping back here. That also makes
+ * `adb reboot recovery` a safe way in while this loader is installed.
  *
  * The arm64 Image header fields text_offset/image_size/flags are written by
  * pack-boot.py from the template recovery image.
@@ -30,6 +39,15 @@ entry:
     mov x19, x0              /* FDT from S-Boot */
     mrs x20, CurrentEL
     mrs x21, sctlr_el1
+    /* Consume any pending boot-mode request (see header): PMU 0x105C0000,
+     * INFORM2 = 0x12345678, INFORM3 = 0x12345670 (normal). Done first, so
+     * even a hang in the C below resets to the system, not back here. */
+    ldr x0, =0x105C0000
+    ldr w14, =0x12345678
+    str w14, [x0, #0x808]
+    ldr w14, =0x12345670
+    str w14, [x0, #0x80c]
+    dsb sy
     /* Log page at 0xC0100000 (7420 DRAM, above the payload window's
      * 0x40000000..0xC0000000 so the kernel never reuses it; /pram panic log
      * sits just below at 0xC0000000). Keep in step with loader.c LOG_BASE. */

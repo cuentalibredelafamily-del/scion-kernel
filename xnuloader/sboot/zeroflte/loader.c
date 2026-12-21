@@ -3,13 +3,15 @@
  *
  * It finds a SWEETXNU payload appended to this boot image (or in S-Boot's
  * initrd), copies its segments and ADT into the payload's own DRAM window,
- * builds Apple boot_args at phys_base, records a small log at 0x47fff000, and
+ * builds Apple boot_args at phys_base, records a small log at 0xC0100000, and
  * returns the kernel entry PA. loader.S enters it with x0 = boot_args PA and
  * MMU/caches off (S-Boot state).
  *
  * No storage, no USB, no menu, no MMU changes. On failure it prints the reason
- * and returns 0 so loader.S reboots normally through the PMU (no /misc BCB).
- * Enter only by the physical Recovery combo.
+ * and returns 0 so loader.S reboots normally through the PMU. Entering by
+ * `adb reboot recovery` is safe with this loader: loader.S consumes the
+ * PMU INFORM3 boot-mode request at entry (rewrites it to normal boot), so
+ * no later reset -- failure, XNU hang, force-off -- loops back here.
  *
  * Scratch layout in DRAM (payload window is 0x40000000..0xC0000000, set by
  * the ADT's dram-base/dram-size; video carve starts at 0xE2A00000):

@@ -149,15 +149,20 @@ S-Boot loaded the probe image from RECOVERY and the panel showed teal with
 DECON trigger above are right on this unit). Two lessons, both now design
 requirements for the real loader:
 
-- **The BCB trap:** `adb reboot recovery` sets `boot-recovery` in `/misc`'s
-  BCB; TWRP clears it on boot, the bare probe does not, so S-Boot re-entered
-  the probe on every reset and the Download key combo (whose scan window is
-  a fraction of a second after the PMU reset) proved hard to hit. Any
-  sboot loader for this phone must clear the BCB itself before halting or
-  rebooting, and the probe must only be entered by the physical Recovery
-  combo while it is installed. Recovery was by Download Mode + Odin with
-  the backed-up image (Odin wants USTAR tars and the MD5 line appended with
-  no extra blank line; the first package failed both checks).
+- **The boot-mode loop (mechanism corrected 2026-12-21):** `adb reboot
+  recovery` looped the bare probe. This phone's GPT has no `misc`
+  partition (live by-name list, 2026-12-21): Android asks for recovery
+  through the PMU INFORM registers instead — `sec_reboot.c` in Samsung's
+  kernel writes INFORM2 `0x12345678` and INFORM3 `0x12345670 |
+  REBOOT_MODE_RECOVERY` (4), and S-Boot re-reads INFORM3 on every reset.
+  TWRP's kernel clears it on boot; the bare probe did not, so every reset
+  re-entered the probe (the Download key combo, whose scan window is a
+  fraction of a second after the PMU reset, was the only exit). The fix
+  needs no storage: the loader rewrites INFORM3 to the normal-boot value
+  at entry, consuming the request, so any later reset boots the system.
+  Recovery then was by Download Mode + Odin with the backed-up image
+  (Odin wants USTAR tars and the MD5 line appended with no extra blank
+  line; the first package failed both checks).
 - After the restore, RECOVERY hashes byte-for-byte to the backup
   (`95f9770e...`) and the phone boots its Pixel Experience normally
   (`boot_completed=1` verified over adb).
