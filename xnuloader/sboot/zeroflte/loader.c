@@ -201,6 +201,105 @@ static int overlaps(uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1)
     return a0 < b1 && b0 < a1;
 }
 
+/*
+ * Return-from-kernel diagnostic (osfmk/arm64/loader_return.c): patched
+ * into the copied kernel before the jump, the slot
+ * { "XNULDRST", stub PA, checkpoint, PA-VA } lets an early exception
+ * (reason 1), a LOADER_CHECKPOINT stop (reason 2), a panic/orderly
+ * return (reason 0) or `loader_return_after=N` hand the kernel log back
+ * to diag_trampoline (loader.S) instead of spinning invisibly.
+ * DIAG_CHECKPOINT = 5 stops at the last start.s checkpoint (after the
+ * MMU enable in common_start): diagnostic bisection, set 0 to disable.
+ */
+#define DIAG_CHECKPOINT 5ULL
+extern char diag_trampoline[];
+
+static uint64_t patch_stub_slot(uint64_t win_lo, uint64_t win_hi, uint64_t stub_pa, uint64_t slide)
+{
+    for (uint64_t a = win_lo; a + 32 <= win_hi; a += 8) {
+        volatile uint64_t *q = (volatile uint64_t *)a;
+
+        if (q[0] == 0x545352444C554E58ULL && q[1] == 0 && q[2] == 0 && q[3] == 0) {
+            q[1] = stub_pa;
+            q[2] = DIAG_CHECKPOINT;
+            q[3] = slide;
+            __asm__ volatile("dc cvac, %0" :: "r" (a) : "memory");
+            __asm__ volatile("dsb sy" : : : "memory");
+            return a;
+        }
+    }
+    return 0;
+}
+
+/* Entered from diag_trampoline (loader.S) with the kernel's log and the
+ * exception/checkpoint registers in x0-x7. Paints them, waits for a
+ * photo, then reboots normally through the PMU (fresh INFORM3 normal,
+ * so the exit boots the system even if the kernel/firmware rewrote the
+ * request while it ran) and never returns. */
+__attribute__((noreturn)) void
+zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
+            uint64_t elr, uint64_t far, uint64_t lr, uint64_t sp)
+{
+    unsigned row = 0;
+
+    (void)lr;
+    (void)sp;
+    zero_fb_enable();
+    zero_fb_fill(0xFF400000u); /* dark red: the kernel came back to us */
+    zero_fb_text(row++, "ZEROFLTE DIAG RETURN");
+    zero_fb_hex(row++, "REASON", reason);
+    zero_fb_hex(row++, "CODE ESR", code);
+    zero_fb_hex(row++, "ELR", elr);
+    zero_fb_hex(row++, "FAR", far);
+    zero_fb_hex(row++, "LOGPA", log_pa);
+    zero_fb_hex(row++, "LOGLEN", log_len);
+    if (log_pa && log_len) {
+        volatile const uint8_t *log = (volatile const uint8_t *)log_pa;
+        uint64_t start = log_len > 1400 ? log_len - 1400 : 0;
+        char line[40];
+        unsigned n = 0;
+
+        zero_fb_text(row++, "KERNEL LOG TAIL:");
+        for (uint64_t i = start; i < log_len && row < 38; ++i) {
+            uint8_t c = log[i];
+
+            if (c == '\n' || c == '\r') {
+                if (c == '\r')
+                    continue;
+                line[n] = 0;
+                zero_fb_text(row++, n ? line : " ");
+                n = 0;
+            } else {
+                line[n++] = (c >= 32 && c < 127) ? (char)c : '.';
+                if (n == 38) {
+                    line[n] = 0;
+                    zero_fb_text(row++, line);
+                    n = 0;
+                }
+            }
+        }
+        if (n && row < 38) {
+            line[n] = 0;
+            zero_fb_text(row++, line);
+        }
+    } else {
+        zero_fb_text(row++, "KERNEL LOG EMPTY");
+    }
+    zero_fb_text(row++, "PMU REBOOT IN 20 S");
+    wait_s(20);
+    {
+        volatile uint32_t *pmu = (volatile uint32_t *)0x105C0000UL;
+
+        pmu[0x808 / 4] = 0x12345678U;
+        pmu[0x80C / 4] = 0x12345670U;
+        __asm__ volatile("dsb sy" : : : "memory");
+        pmu[0x400 / 4] = 1;
+        __asm__ volatile("dsb sy" : : : "memory");
+    }
+    for (;;)
+        __asm__ volatile("wfe");
+}
+
 uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, uint64_t sctlr)
 {
     uintptr_t rs, re;
@@ -321,6 +420,22 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
             if (entry_pa < p->phys_base || entry_pa >= kernel_end) {
                 fail(row, "ENTRY OUTSIDE KERNEL", entry_pa);
                 return 0;
+            }
+            {
+                /* Patch the kernel's return slot (see patch_stub_slot):
+                 * stub PA via the _start-relative offset so it is right
+                 * wherever S-Boot loaded us, slide = PA - VA. */
+                uintptr_t stub_pa = (uintptr_t)_start +
+                    ((uintptr_t)diag_trampoline - (uintptr_t)_start);
+                uint64_t slot_pa = patch_stub_slot(p->phys_base, kernel_end, stub_pa,
+                                                   p->phys_base - p->virt_base);
+
+                if (!slot_pa) {
+                    fail(row, "NO STUB SLOT FOUND", stub_pa);
+                    return 0;
+                }
+                zero_fb_hex(row++, "STUBSLOT", slot_pa);
+                zero_fb_hex(row++, "STUBPA", stub_pa);
             }
             zero_fb_hex(row++, "ENTRY", entry_pa);
             zero_fb_hex(row++, "BOOTARGS", ba_pa);

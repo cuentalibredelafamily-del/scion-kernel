@@ -133,6 +133,40 @@ halt:                        /* reached only if the reset did not take */
     wfe
     b halt
 
+/*
+ * Diagnostic return stub (loader_stub_slot[1] in the kernel, patched by
+ * loader.c after the segments are copied). Entered by the kernel with
+ * x0 = loader_log PA, x1 = its length, x2 = reason (1 = early exception,
+ * 2 = checkpoint, 0 = orderly return), x3 = ESR/checkpoint, x4 = ELR,
+ * x5 = FAR, x6 = LR, x7 = SP -- with the MMU on (identity window) or off.
+ * Turns the MMU/caches off like xnuloader/loader.c's stub, sets our
+ * stack, and tail-calls the C painter without touching x0-x7.
+ */
+    .section .text, "ax"
+    .global diag_trampoline
+diag_trampoline:
+    msr daifset, #15
+    .inst 0xd500409f             /* msr PAN, #0 */
+    .inst 0xd500407f             /* msr UAO, #0 */
+    mrs x9, sctlr_el1
+    bic x9, x9, #1               /* MMU off */
+    bic x9, x9, #4               /* data cache off */
+    bic x9, x9, #0x1000          /* instruction cache off */
+    msr sctlr_el1, x9
+    isb
+    ic iallu
+    dsb sy
+    isb
+    msr SPSel, #1
+    adrp x9, stack_top
+    add x9, x9, :lo12:stack_top
+    mov sp, x9
+    mrs x9, cpacr_el1
+    orr x9, x9, #(3 << 20)       /* FP/SIMD on for the C painter */
+    msr cpacr_el1, x9
+    isb
+    b zero_diag_c
+
 .section .bss, "aw", @nobits
 .balign 16
 stack:
