@@ -52,6 +52,15 @@ entry:
     ldr w14, =0x12345670
     str w14, [x0, #0x80c]
     dsb sy
+    /* Attempt marker (loader.c writes it right before jumping to the
+     * kernel, at LOG_BASE+0xF00): if we are entered again with it set,
+     * the previous kernel attempt did not return -- hang, or a reset
+     * that the firmware turned back into a recovery entry -- so hand
+     * the phone back to the system instead of trying again forever.
+     * DRAM survives warm resets; a boot of the system clears it. */
+    ldr x13, =0xC0100000
+    ldr x26, [x13, #0xF00]
+    ldr x27, [x13, #0xF08]
     /* Diagnostic stage 0: paint the first MiB of the framebuffer magenta
      * with bare asm, before any C runs. Seen = S-Boot jumped to our entry;
      * not seen = the image never ran (load/header problem). The DECON HW
@@ -69,6 +78,23 @@ entry:
     cmp x9, x10
     b.lo 3b
     dsb sy
+    /* Previous attempt did not return (marker set): boot the system. */
+    ldr x28, =0x504d5441544c465a /* "ZFLTATMP" */
+    cmp x26, x28
+    b.ne 4f
+    cbz x27, 4f
+    ldr x0, =0x105C0000
+    ldr w14, =0x12345678
+    str w14, [x0, #0x808]
+    ldr w14, =0x12345670
+    str w14, [x0, #0x80c]
+    dsb sy
+    mov w14, #1
+    str w14, [x0, #0x400]
+    dsb sy
+5:  wfe
+    b 5b
+4:
     /* Log page at 0xC0100000 (7420 DRAM, above the payload window's
      * 0x40000000..0xC0000000 so the kernel never reuses it; /pram panic log
      * sits just below at 0xC0000000). Keep in step with loader.c LOG_BASE. */
@@ -94,6 +120,8 @@ entry:
     str x23, [x13, #160]         /* log[20] INFORM2 as S-Boot left it */
     str x24, [x13, #168]         /* log[21] INFORM3 */
     str x25, [x13, #176]         /* log[22] this core's MPIDR */
+    str x26, [x13, #0xF10]       /* previous attempt marker (magic, then set) */
+    str x27, [x13, #0xF18]
     adrp x14, stack_top
     add x14, x14, :lo12:stack_top
     mov sp, x14

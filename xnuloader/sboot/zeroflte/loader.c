@@ -34,6 +34,14 @@
 #define PSCI_CPU_ON_64   0xC4000003ULL
 #define PSCI_CPU_ON_32   0x84000003ULL
 #define PSCI_VERSION     0x84000000ULL
+
+/* Attempt marker at LOG_BASE+0xF00: loader.S writes it right before the
+ * jump and, on the next entry with it still set, reboots to the system
+ * instead of trying the kernel again (the firmware can turn a reset back
+ * into a recovery entry, so INFORM3 alone is not enough). */
+#define ATTEMPT_MAGIC    0x504d5441544c465aULL /* "ZFLTATMP" */
+#define ATTEMPT_MARK     ((volatile uint64_t *)(LOG_BASE + 0xF00UL))
+#define PREV_MARK        ((volatile uint64_t *)(LOG_BASE + 0xF10UL))
 #define DRAM_LOW       0x40000000UL
 #define DRAM_END       0xFE800000UL /* conservative end below the video reserved-memory */
 #define PAGE_SIZE      4096UL
@@ -358,6 +366,8 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
 
     zero_fb_text(row++, "ZEROFLTE XNU LOAD");
     zero_fb_text(row++, "DIAG STAGE 1 - C ENTERED");
+    zero_fb_hex(row++, "PREV MARK", PREV_MARK[0]);
+    zero_fb_hex(row++, "PREV CNT", PREV_MARK[1]);
     zero_fb_hex(row++, "EL", el >> 2);
     zero_fb_hex(row++, "SCTLR", sctlr);
     zero_fb_hex(row++, "FDT", fdt);
@@ -534,6 +544,11 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
             log_set(15, entry_pa);
             log_set(16, p->nsegs);
             log_set(17, ba_pa);
+            /* Arm the attempt marker (loader.S reads it before it jumps
+             * here again); MMU is off, so the store reaches DRAM. */
+            ATTEMPT_MARK[0] = ATTEMPT_MAGIC;
+            ATTEMPT_MARK[1] = 1;
+            __asm__ volatile("dsb sy" : : : "memory");
             clean_bytes(LOG_BASE, LOG_BASE + PAGE_SIZE);
             __asm__ volatile("ic iallu; dsb sy; isb" : : : "memory");
             /* keep DECON trigger armed (S-Boot left it; harmless to refresh). */
