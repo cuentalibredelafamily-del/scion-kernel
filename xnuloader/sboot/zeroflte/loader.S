@@ -167,8 +167,66 @@ diag_trampoline:
     isb
     b zero_diag_c
 
+/*
+ * Rescue core (PSCI CPU_ON target, started by loader.c before the jump):
+ * polls the cancel flag at 0xC0100800 (loader.c RESCUE_FLAG_ADDR; cleared
+ * by the loader, set by zero_diag_c on its way out) until a 90 s
+ * deadline from entry (CNTFRQ-scaled). On timeout it writes the PMU
+ * INFORM normal-boot request and SWRESETs -- the same exit the loader
+ * fail path uses -- so a kernel that hangs silently, with no exception
+ * and no checkpoint return, still hands the phone back to the system
+ * with no button presses. If the flag is set it simply parks (the boot
+ * core is already on its way out). Diagnostic-stage limitation: a
+ * kernel that legitimately runs past 90 s without returning to the
+ * stub would be reset; raise the timeout or cancel from the kernel
+ * (loader_live heartbeat) before relying on long boots.
+ */
+    .section .text, "ax"
+    .global rescue_entry
+rescue_entry:
+    msr daifset, #15
+    mrs x9, sctlr_el1
+    bic x9, x9, #1               /* MMU off */
+    bic x9, x9, #4               /* data cache off: flag reads go to DRAM */
+    bic x9, x9, #0x1000          /* instruction cache off */
+    msr sctlr_el1, x9
+    isb
+    msr SPSel, #1
+    adrp x9, rescue_stack_top
+    add x9, x9, :lo12:rescue_stack_top
+    mov sp, x9
+    mrs x10, cntfrq_el0
+    mov x11, #90                 /* seconds; keep the comment above in sync */
+    madd x11, x11, x10, xzr
+    mrs x12, cntpct_el0
+    add x19, x12, x11            /* deadline */
+    ldr x20, =0xC0100800         /* RESCUE_FLAG_ADDR (loader.c) */
+1:  ldr x13, [x20]
+    cbnz x13, 3f                 /* cancelled: park */
+    mrs x13, cntpct_el0
+    cmp x13, x19
+    b.hs 2f                      /* deadline reached: fire */
+    wfe
+    b 1b
+2:  /* PMU 0x105C0000: INFORM2 magic, INFORM3 normal boot, SWRESET. */
+    ldr x0, =0x105C0000
+    ldr w14, =0x12345678
+    str w14, [x0, #0x808]
+    ldr w14, =0x12345670
+    str w14, [x0, #0x80c]
+    dsb sy
+    mov w14, #1
+    str w14, [x0, #0x400]
+    dsb sy
+3:  wfe
+    b 3b
+
 .section .bss, "aw", @nobits
 .balign 16
 stack:
     .space 16384
 stack_top:
+.balign 16
+rescue_stack:
+    .space 8192
+rescue_stack_top:

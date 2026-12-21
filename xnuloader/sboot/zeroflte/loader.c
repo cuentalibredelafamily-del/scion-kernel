@@ -27,6 +27,11 @@
 #define LOG_BASE       0xC0100000UL /* 7420 DRAM scratch log, above the payload window */
 #define PRAM_BASE      0xC0000000UL /* ADT /pram panic log; keep out of the window too */
 #define PRAM_END       (PRAM_BASE + 0x100000UL)
+/* Rescue-core cancel flag (loader.S rescue_entry polls it, caches off,
+ * so writers here must clean it to DRAM -- zero_diag_c does). */
+#define RESCUE_FLAG_ADDR (LOG_BASE + 0x800UL)
+#define RESCUE_MPIDR     0x101ULL   /* second Cortex-A53 (exynos7420.dtsi cpu@101) */
+#define PSCI_CPU_ON_64   0xC4000003ULL
 #define DRAM_LOW       0x40000000UL
 #define DRAM_END       0xFE800000UL /* conservative end below the video reserved-memory */
 #define PAGE_SIZE      4096UL
@@ -287,6 +292,11 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
         zero_fb_text(row++, "KERNEL LOG EMPTY");
     }
     zero_fb_text(row++, "PMU REBOOT IN 20 S");
+    /* Cancel the rescue core before our own exit: it polls DRAM with
+     * caches off, so clean the flag out first. */
+    *(volatile uint64_t *)RESCUE_FLAG_ADDR = 1;
+    __asm__ volatile("dc cvac, %0" :: "r" ((uintptr_t)RESCUE_FLAG_ADDR) : "memory");
+    __asm__ volatile("dsb sy" : : : "memory");
     wait_s(20);
     {
         volatile uint32_t *pmu = (volatile uint32_t *)0x105C0000UL;
@@ -300,6 +310,21 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
     for (;;)
         __asm__ volatile("wfe");
 }
+
+/* PSCI CPU_ON via SMC (7420 EL3 firmware; DT enable-method "psci").
+ * Returns the firmware status in x0 (0 = success). */
+static long psci_cpu_on(uint64_t mpidr, uint64_t entry_pa)
+{
+    register uint64_t x0 __asm__("x0") = PSCI_CPU_ON_64;
+    register uint64_t x1 __asm__("x1") = mpidr;
+    register uint64_t x2 __asm__("x2") = entry_pa;
+    register uint64_t x3 __asm__("x3") = 0;
+
+    __asm__ volatile("smc #0" : "+r" (x0) : "r" (x1), "r" (x2), "r" (x3) : "memory");
+    return (long)x0;
+}
+
+extern char rescue_entry[];
 
 uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, uint64_t sctlr)
 {
@@ -443,6 +468,24 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
             zero_fb_text(row++, "JUMP TO XNU - DIAG HOLD 15S");
             wait_s(15); /* diagnostic: photograph this, then we jump */
             zero_fb_text(row++, "JUMPING NOW");
+            /* Arm the rescue core (loader.S): if the kernel hangs
+             * silently -- no exception, no checkpoint return -- it
+             * reboots the phone to the system after its timeout with
+             * no button presses. Failure here only loses that safety
+             * net; the jump proceeds either way. */
+            {
+                uintptr_t rescue_pa = (uintptr_t)_start +
+                    ((uintptr_t)rescue_entry - (uintptr_t)_start);
+                long on;
+
+                *(volatile uint64_t *)RESCUE_FLAG_ADDR = 0;
+                __asm__ volatile("dc cvac, %0" :: "r" ((uintptr_t)RESCUE_FLAG_ADDR) : "memory");
+                __asm__ volatile("dsb sy" : : : "memory");
+                on = psci_cpu_on(RESCUE_MPIDR, rescue_pa);
+                zero_fb_hex(row++, "RESCUE ON", (uint64_t)(int64_t)on);
+                if (on != 0)
+                    zero_fb_text(row++, "RESCUE FAILED - CONTINUE");
+            }
             log_set(10, 5);
             log_set(15, entry_pa);
             log_set(16, p->nsegs);
