@@ -14,11 +14,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'her
 import adt  # noqa: E402
 import mkadt  # herolte builder helpers
 
-# 7420 DRAM starts at 0x40000000 (DT /memory). Use a conservative 2 GiB window
-# below the video reserved-memory (0xE2A00000) so the payload never overlaps
-# the framebuffer carveout. (real RAM extends higher but has reserved holes.)
-PHYS_BASE = 0x40000000  # /* L */ 7420 DT memory base
-MEM_SIZE  = 0x80000000  # /* guess: 2 GiB conservative window below video reserved */
+# 7420 DRAM starts at 0x40000000 (DT /memory). The kernel window starts
+# 64 MiB above it, not at the base: S-Boot loads our loader image at
+# DRAM base + text_offset (0x40205000, photographed on the phone), and a
+# window starting at 0x40000000 contains the running loader -- the
+# loader's overlap check refused exactly that (2026-12-21). The window
+# ends at PRAM_BASE below, well under the video carveout (0xE2A00000);
+# real RAM extends higher but has reserved holes.
+PHYS_BASE = 0x44000000  # /* L */ 64 MiB above the 7420 DT memory base
+MEM_SIZE  = 0x7C000000  # window ..0xC0000000 (PRAM_BASE); /* guess: conservative */
 
 SOC_BASE = 0x10000000   # /* L */ Exynos convention (arm-io ranges base)
 # GIC-400 (GICv2), exynos7420.dtsi interrupt-controller@11001000. /* L */

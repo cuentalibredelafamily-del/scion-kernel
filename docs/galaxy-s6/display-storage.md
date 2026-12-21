@@ -243,8 +243,8 @@ python3 xnuloader/sboot/zeroflte/pack-boot.py pack \
   --append out/zeroflte.xnupayload
 `
 
-mkadt_zeroflte.py is a bring-up ADT (7420 DT + probe facts; conservative 2 GiB
-DRAM window 0x40000000..0xC0000000, GICv2 0x11001000/0x11002000, 8 CPUs listed
+mkadt_zeroflte.py is a bring-up ADT (7420 DT + probe facts; DRAM window 0x44000000..0xC0000000 (starts 64 MiB above DRAM
+base; see the loader overlap note below), GICv2 0x11001000/0x11002000, 8 CPUs listed
 A53-first per the DT / MIDR part D03 probe fact, S-Boot framebuffer). It is not
 a complete iOS device tree; first boot target is entry+log, not userland.
 
@@ -292,3 +292,31 @@ the retained S-Boot framebuffer, then a panic or hang at the first
 hardware this bring-up does not yet drive (no rootfs in the payload).
 The UART is a second evidence channel only if the board's debug port
 is wired to something listening.
+
+
+### First XNU jump (2026-12-21, photographed)
+
+With the DECON trigger armed in the loader (it was missing; v4-v6 ran
+invisibly behind the S-Boot splash while their fail holds expired),
+the loader reached its payload check and stopped, photographed:
+`PAYLOAD OVERLAPS RESERVED`, CODE `0x40000000`. S-Boot loads the
+loader image at DRAM base + text_offset (`SELF 0x40205000`), inside a
+payload window starting at `dram-base 0x40000000`. The window moved
+up instead: `dram-base 0x44000000`, size `0x7C000000`, still ending
+at `/pram` 0xC0000000 (`mkadt_zeroflte.py`; kernel and loader
+unchanged, payload repacked host-side).
+
+Next boot, photographed: `RAM BASE 0x44000000`, `MEM SIZE
+0x7C000000`, `COPYING KERNEL`, `ENTRY 0x454AD510`, `BOOTARGS
+0x46469000`, `JUMP TO XNU`, `JUMPING NOW` — then XNU hung with no
+reset and no further screen change (adb absent indefinitely; a
+forced Power+VolDown reboot returned straight to Android, the
+INFORM3 consumption working as designed). So the handoff itself
+(x0 = boot_args PA into `start_first_cpu`) works on hardware; the
+kernel dies or spins before the framebuffer console takes the
+screen. Next diagnostic step is an early-exit channel back to the
+loader (the fork's `loader_stub_slot` checkpoints / early-exception
+return) or the Samsung UART, to see where in `start.s`/`arm_init`
+it stops. RAM-resident logs (loader page, `/pram`) cannot be read
+back afterwards: neither Android nor TWRP on this phone exposes
+`/dev/mem`.
