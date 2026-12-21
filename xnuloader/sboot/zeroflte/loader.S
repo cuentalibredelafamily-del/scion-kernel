@@ -30,8 +30,10 @@ entry:
     mov x19, x0              /* FDT from S-Boot */
     mrs x20, CurrentEL
     mrs x21, sctlr_el1
-    /* Log page at 0x47fff000 (7420 DRAM, below the 0xE2A00000 video carve). */
-    ldr x13, =0x47fff000
+    /* Log page at 0xC0100000 (7420 DRAM, above the payload window's
+     * 0x40000000..0xC0000000 so the kernel never reuses it; /pram panic log
+     * sits just below at 0xC0000000). Keep in step with loader.c LOG_BASE. */
+    ldr x13, =0xC0100000
     mov x14, x13
     add x15, x13, #4096
 1:  dc ivac, x14
@@ -64,7 +66,7 @@ entry:
     mov x3, x21
     bl zero_loader_main
 handoff:
-    ldr x13, =0x47fff000
+    ldr x13, =0xC0100000
     cbz x0, fail
     mov x16, x0              /* entry PA */
     ldr x0, [x13, #136]      /* boot_args PA (log[17]) */

@@ -10,12 +10,21 @@
  * No storage, no USB, no menu, no MMU changes. On failure it prints the reason
  * and returns 0 so loader.S reboots normally through the PMU (no /misc BCB).
  * Enter only by the physical Recovery combo.
+ *
+ * Scratch layout in DRAM (payload window is 0x40000000..0xC0000000, set by
+ * the ADT's dram-base/dram-size; video carve starts at 0xE2A00000):
+ *   0xC0000000..0xC0100000  /pram panic log (ADT node, kernel-owned)
+ *   0xC0100000              this loader's log page (must stay outside the
+ *                           payload window, or the overlap check below --
+ *                           rightly -- refuses the payload)
  */
 #include <stdint.h>
 #include "fbtext.h"
 #include "fdt.h"
 
-#define LOG_BASE       0x47fff000UL /* 7420 DRAM scratch log (below video carve) */
+#define LOG_BASE       0xC0100000UL /* 7420 DRAM scratch log, above the payload window */
+#define PRAM_BASE      0xC0000000UL /* ADT /pram panic log; keep out of the window too */
+#define PRAM_END       (PRAM_BASE + 0x100000UL)
 #define DRAM_LOW       0x40000000UL
 #define DRAM_END       0xFE800000UL /* conservative end below the video reserved-memory */
 #define PAGE_SIZE      4096UL
@@ -229,8 +238,10 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
     {
         uint64_t win0 = p->phys_base;
         uint64_t win1 = p->phys_base + p->mem_size;
-        /* Never clobber the log, the framebuffer/video reserved-memory, or ourself. */
+        /* Never clobber the log, the panic-log region, the framebuffer/video
+         * reserved-memory, or ourself. */
         if (overlaps(win0, win1, LOG_BASE, LOG_BASE + PAGE_SIZE) ||
+            overlaps(win0, win1, PRAM_BASE, PRAM_END) ||
             overlaps(win0, win1, 0xE2A00000ULL, 0xF1400000ULL) ||
             overlaps(win0, win1, (uintptr_t)_start, (uintptr_t)_start + 0x200000ULL)) {
             fail(row, "PAYLOAD OVERLAPS RESERVED", win0);

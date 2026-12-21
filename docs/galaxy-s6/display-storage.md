@@ -213,7 +213,8 @@ the S-Boot framebuffer, command line from the payload), records a small log at
 / x1-x3 = 0, MMU/caches off and TPIDRRO_EL0 = 0 (S-Boot entry state).
 
 On any error it prints the reason on screen and reboots normally via the 7420
-PMU SWRESET (INFORM2/3 + SWRESET, egs-pmu-exynos7420.h) — no /misc BCB
+PMU SWRESET (INFORM2/3 + SWRESET, 
+egs-pmu-exynos7420.h) — no /misc BCB
 write — so it is safe to enter only by the physical Recovery combo.
 
 What it is **not** yet: no UFS/store read, no menu/USB/fastboot, no
@@ -241,3 +242,48 @@ mkadt_zeroflte.py is a bring-up ADT (7420 DT + probe facts; conservative 2 GiB
 DRAM window 0x40000000..0xC0000000, GICv2 0x11001000/0x11002000, 8 CPUs listed
 A53-first per the DT / MIDR part D03 probe fact, S-Boot framebuffer). It is not
 a complete iOS device tree; first boot target is entry+log, not userland.
+
+
+## Platform enablement for the generic (ios-16.5) kernel
+
+Written host-side; compile-checked in CI, not yet run on the phone. The
+ios-16.5 kernel is built for the generic BCM2837 machine config, whose
+platform layer already has the pieces a 7420 needs (GICv3 file with a
+GICv2/GIC-400 path, PSCI SMP, architected timer, framebuffer console).
+Three gaps were in *our* inputs rather than the fork:
+
+- **ADT vs. the kernel's checks.** `mkadt_zeroflte.py` now emits what
+  `xnu-src` fork-745c2ea772bd actually reads: the GIC node's compatible
+  is exactly `arm,gic-400` (any other string takes the GICv3
+  redistributor path this SoC lacks); `arm-io/ranges` is the three-u64
+  herolte form (`pe_arm_get_soc_base_phys()` reads `ranges[1]`);
+  `/chosen/psci-method = "smc"` (7420 EL3 firmware, and the property's
+  presence is what lets `PSCI_SYSTEM_OFF` work at all); cpu nodes carry
+  `cluster-type` SMP, `state` running/stopped, and the frequency
+  properties `pe_identify_machine()` reads.
+- **Samsung UART console.** A new repo patch,
+  `xnu/patches/exynos7420-platform/` (applied by `tools/make-kernel.sh`
+  beside `display-handoff`), includes `apple_uart_regs.h` in the
+  BCM2837 board config so `APPLE_UART` compiles, and stops the PL011
+  probe from claiming a `uart-1,samsung` uart0. The ADT gains that node
+  for UART1 (`0x14C20000`, DT `serial_1`) with `enable-legacy-serial`;
+  no `interrupts` property, so it stays a polled console until an IRQ
+  shim exists. Its baud divisor comes from cpu0 `fixed-frequency`,
+  set to 200 MHz as a marked guess (serial_0's sourced sclk frequency;
+  serial_1 names none) — unverified on hardware, and the framebuffer
+  console does not depend on it.
+- **Panic log + loader log placement.** The ADT gains `/pram` at
+  `0xC0000000` (1 MiB, `embedded-panic-log-size` 0x80000), just above
+  the payload DRAM window, so `pe_init` maps a panic buffer the kernel
+  allocator never reuses. The S-Boot loader's log page moved with it,
+  from `0x47fff000` — inside the window, where the loader's own overlap
+  check would have refused every payload — to `0xC0100000`, and the
+  loader now also refuses a payload window overlapping `/pram`.
+  `mkpayload_zeroflte.py` derives `cpus=N` in the default command line
+  from `--cpus`, matching `ml_parse_cpu_topology()`.
+
+First-boot expectations are unchanged in kind: entry, early console on
+the retained S-Boot framebuffer, then a panic or hang at the first
+hardware this bring-up does not yet drive (no rootfs in the payload).
+The UART is a second evidence channel only if the board's debug port
+is wired to something listening.

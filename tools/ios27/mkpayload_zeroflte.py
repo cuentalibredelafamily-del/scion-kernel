@@ -23,10 +23,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('kernel', help='hakios-kernel-zeroflte Mach-O')
     ap.add_argument('out', help='output SWEETXNU payload')
-    ap.add_argument('--cmdline', default='debug=0x8 serial=3 keepsyms=1 -v')
+    ap.add_argument('--cmdline', default=None,
+                    help='boot-args (default derived: debug/serial/keepsyms/-v plus cpus=N)')
     ap.add_argument('--cpus', type=int, default=1)
     ap.add_argument('--adt-out', help='also write the ADT blob here')
     a = ap.parse_args()
+
+    # ml_parse_cpu_topology() honours cpus=N: keep it in step with the ADT's
+    # cpu count unless the caller spelled out a full command line.
+    cmdline = a.cmdline if a.cmdline is not None else \
+        f'debug=0x8 serial=3 keepsyms=1 -v cpus={a.cpus}'
 
     root = mkadt_zeroflte.build(ncpus=a.cpus)
     adt_blob = adt.serialize(root)
@@ -34,7 +40,7 @@ def main():
     open(adt_path, 'wb').write(adt_blob)
     print(f'adt: {adt_path} ({len(adt_blob)} bytes, cpus={a.cpus})')
 
-    blob, info = mkpayload.build(a.kernel, adt_path, a.cmdline)
+    blob, info = mkpayload.build(a.kernel, adt_path, cmdline)
     open(a.out, 'wb').write(blob)
     for k, v in info.items():
         if k != 'segs':
