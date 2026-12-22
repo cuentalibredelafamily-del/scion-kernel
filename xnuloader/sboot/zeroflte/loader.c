@@ -250,32 +250,37 @@ static uint64_t patch_stub_slot(uint64_t win_lo, uint64_t win_hi, uint64_t stub_
 /* Is this log line one the diag keeps? Storage bring-up, the root
  * choice, and panics; everything else would push them off the screen. */
 static int
-diag_wanted(const char *s, unsigned n)
+diag_has(const char *s, unsigned n, const char *kw)
 {
-    static const char *const kw[] = { "ufs", "filevol", "panic", "root", "disk" };
+    unsigned len = 0;
 
-    for (unsigned w = 0; w < sizeof(kw) / sizeof(kw[0]); ++w) {
-        unsigned len = 0;
+    while (kw[len])
+        ++len;
+    for (unsigned i = 0; i + len <= n; ++i) {
+        unsigned k = 0;
 
-        while (kw[w][len])
-            ++len;
-        for (unsigned i = 0; i + len <= n; ++i) {
-            unsigned k = 0;
+        while (k < len) {
+            char c = s[i + k];
 
-            while (k < len) {
-                char c = s[i + k];
-
-                if (c >= 'A' && c <= 'Z')
-                    c = (char)(c - 'A' + 'a');
-                if (c != kw[w][k])
-                    break;
-                ++k;
-            }
-            if (k == len)
-                return 1;
+            if (c >= 'A' && c <= 'Z')
+                c = (char)(c - 'A' + 'a');
+            if (c != kw[k])
+                break;
+            ++k;
         }
+        if (k == len)
+            return 1;
     }
     return 0;
+}
+
+/* (a chain of calls with literals, not a table: a pointer table would need
+ * absolute relocations, which a position-independent Image cannot have) */
+static int
+diag_wanted(const char *s, unsigned n)
+{
+    return diag_has(s, n, "ufs") || diag_has(s, n, "filevol") || diag_has(s, n, "panic") ||
+           diag_has(s, n, "root") || diag_has(s, n, "disk");
 }
 
 /* Entered from diag_trampoline (loader.S) with the kernel's log and the
