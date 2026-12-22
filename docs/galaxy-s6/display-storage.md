@@ -383,3 +383,29 @@ What is still open: whether XNU reaches checkpoint 4 (the red screen
 with `REASON 2 CODE 4`) or hangs earlier; the next run's photo decides
 it. A `RESCUE ON`-style status is in INFORM2/INFORM3/PSCI lines on the
 loader screen.
+
+
+### XNU's VM is up on the 7420 (2026-12-22)
+
+Checkpoint bisection through the return stub, each step a photographed
+red screen (`REASON 2`, the code is the checkpoint):
+
+| checkpoint | passed | what it bounds |
+|---|---|---|
+| 5 | yes | MMU and caches enabled in `common_start` |
+| 11 | yes | `arm_init` entered, `PE_init_platform` done |
+| 30 | yes | `configure_timer_apple_regs` |
+| 42 | yes | `ml_parse_cpu_topology`, `thread_bootstrap` |
+| 14 | yes | `cpu_bootstrap`, `rtclock_early_init` (GIC and timer alive) |
+| **17** | **yes** | **`arm_vm_init`: XNU's virtual memory is up** |
+
+The log tail from the cp17 return shows the kernel's own view:
+`MPIDR 80000100 MIDR 410FD032`, `TOPOLOGY: 1 CPU, 1 CLUSTERS, CPU 0
+PHYS 100 CLUSTER 0 TYPE 0` (our ADT is read correctly), and
+`VM_CACHE_GEOMETRY_COLORS: 1 ... I:32768 D:32768 (SEPARATE), 16-WAY
+ASSOC, 64 BYTES/LINE` for the A53's caches.
+
+Next: with the checkpoint disabled (`DIAG_CHECKPOINT 0`) and
+`loader_return_after=25` the kernel hands back its full log after 25 s
+(thread_call works past cp50), so one run shows the furthest point the
+boot reaches with its real messages, instead of one checkpoint per run.
