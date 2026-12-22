@@ -409,3 +409,28 @@ Next: with the checkpoint disabled (`DIAG_CHECKPOINT 0`) and
 `loader_return_after=25` the kernel hands back its full log after 25 s
 (thread_call works past cp50), so one run shows the furthest point the
 boot reaches with its real messages, instead of one checkpoint per run.
+
+
+### XNU reaches BSD init on the 7420 (2026-12-22)
+
+Photographed, in order, each step one host-side fix and one 10-minute
+phone cycle:
+
+- **NVRAM**: `/options` node + a valid empty `NVV3` store in `/chosen`
+  (`nvram-bank-size`, `nvram-bank-count`, `nvram-current-bank`,
+  `nvram-raw`, `nvram-proxy-data`). The V3 header's name constant is
+  `'NVV3'` = `0x4E565633` (N most significant) and `common_size`
+  counts the 24-byte header.
+- With that, no more panic: at 25 s the kernel returns orderly
+  (`loader_return_after`) after **MiniIOMobileFramebuffer** and the
+  accelerator initialise (1440x2560 panel, 1125x2001 points, 60 Hz),
+  and at 60 s it is in **BSD init**: `GENERICARM PE: ... 1
+  PROCESSORS RUNNING`, `MEMORY: FREE 1947, WIRED 360`, waiting on a
+  root device (it walks `APPLE_HFS` providers) with no panic.
+
+So the kernel-side bring-up for this stage is done: entry, VM, IOKit
+services, BSD init. What it waits for next is a root filesystem (a
+ramdisk `md0` image, then UFS for persistence) and, beyond that, the
+iOS userland of the plan's later steps. The `#define` checkpoint
+bisection (5,11,30,42,14,17) and the panic log above document how it
+was located.
