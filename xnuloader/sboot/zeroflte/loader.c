@@ -247,6 +247,37 @@ static uint64_t patch_stub_slot(uint64_t win_lo, uint64_t win_hi, uint64_t stub_
     return 0;
 }
 
+/* Is this log line one the diag keeps? Storage bring-up, the root
+ * choice, and panics; everything else would push them off the screen. */
+static int
+diag_wanted(const char *s, unsigned n)
+{
+    static const char *const kw[] = { "ufs", "filevol", "panic", "root", "disk" };
+
+    for (unsigned w = 0; w < sizeof(kw) / sizeof(kw[0]); ++w) {
+        unsigned len = 0;
+
+        while (kw[w][len])
+            ++len;
+        for (unsigned i = 0; i + len <= n; ++i) {
+            unsigned k = 0;
+
+            while (k < len) {
+                char c = s[i + k];
+
+                if (c >= 'A' && c <= 'Z')
+                    c = (char)(c - 'A' + 'a');
+                if (c != kw[w][k])
+                    break;
+                ++k;
+            }
+            if (k == len)
+                return 1;
+        }
+    }
+    return 0;
+}
+
 /* Entered from diag_trampoline (loader.S) with the kernel's log and the
  * exception/checkpoint registers in x0-x7. Paints them, waits for a
  * photo, then reboots normally through the PMU (fresh INFORM3 normal,
@@ -272,78 +303,52 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
     if (log_pa && log_len) {
         /*
          * The log is a 256 KiB linear head then a wrapping ring
-         * (loader_return.c), so a raw tail slice can be stale ring
-         * bytes. Scan the whole log line by line and keep only lines
-         * that are printable text, remembering the last ones: those are
-         * the newest messages, wherever the ring put them.
+         * (loader_return.c). Scan all of it and keep the last 24 text
+         * lines that matter for a bring-up: storage (ufs/filevol), the
+         * root device choice, and any panic. Hex-address lines are
+         * dropped (they only crowd the screen; backtraces are
+         * symbolized host-side).
          */
         volatile const uint8_t *log = (volatile const uint8_t *)log_pa;
         static char kept[24][39];
         unsigned nkept = 0, n = 0;
         int ok = 1, hexish = 1;
         char cur[39];
-        uint64_t from = 0;
 
-        /* Keep only lines that are more than hex addresses (the stacktrace
-         * lines after a panic crowd the panic text out of any tail):
-         * a line whose characters are all 0-9A-F and spaces is dropped.
-         * Start at the first "panic(" and keep the first lines from there:
-         * the ring may have overwritten the rest, the linear head has it. */
-        for (uint64_t i = 0; i + 13 <= log_len; ++i) {
-            static const char head[] = "panic on MPIDR";
-            unsigned k = 0;
-
-            while (k < 13 && log[i + k] == (uint8_t)head[k])
-                ++k;
-            if (k == 13) {
-                /* a little before: the DEBUG_ERROR that says which
-                 * require() failed is logged just ahead of the panic */
-                from = i > 400 ? i - 400 : 0;
-                break;
-            }
-        }
-        const unsigned cap = from ? 24 : ~0u;  /* from a panic: the first lines; else the last */
-
-        zero_fb_text(row++, from ? "KERNEL LOG - FROM PANIC ON MPIDR:" : "KERNEL LOG - TEXT LINES (NO HEX):");
-        for (uint64_t i = from; i <= log_len; ++i) {
+        zero_fb_text(row++, "LOG - UFS/FILEVOL/ROOT/PANIC LINES:");
+        for (uint64_t i = 0; i <= log_len; ++i) {
             uint8_t c = i < log_len ? log[i] : (uint8_t)'\n';
 
-            if (c == '\n' || c == '\r') {
-                if (n > 1 && cur[0] == '0' && cur[1] == 'x')
-                    hexish = 1;                     /* a raw frame address line */
-                if (n && ok && !hexish && nkept < cap) {
-                    cur[n] = 0;
-                    for (unsigned k = 0; k < 39; ++k) {
-                        kept[nkept % 24][k] = cur[k];
-                        if (!cur[k])
-                            break;
-                    }
-                    nkept++;
-                }
-                n = 0;
-                ok = 1;
-                hexish = 1;
-            } else if (n < 38) {
+            if (c == '\r') {
+                continue;
+            }
+            if (c != '\n' && n < 38) {
                 if (c < 32 || c > 126)
                     ok = 0;
                 if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') ||
                       (c >= 'a' && c <= 'f') || c == ' '))
                     hexish = 0;
                 cur[n++] = (c < 32 || c > 126) ? (char)'.' : (char)c;
-            } else {
-                /* long line: cut it here */
-                if (ok && !hexish && nkept < cap) {
-                    cur[n] = 0;
-                    for (unsigned k = 0; k < 39; ++k) {
-                        kept[nkept % 24][k] = cur[k];
-                        if (!cur[k])
-                            break;
-                    }
-                    nkept++;
-                }
-                n = 0;
-                ok = (c >= 32 && c <= 126);
+                continue;
+            }
+            /* end of line, or cut at 38 */
+            if (n > 1 && cur[0] == '0' && cur[1] == 'x')
                 hexish = 1;
+            if (n && ok && !hexish && nkept < 24 && diag_wanted(cur, n)) {
+                cur[n] = 0;
+                for (unsigned k = 0; k < 39; ++k) {
+                    kept[nkept % 24][k] = cur[k];
+                    if (!cur[k])
+                        break;
+                }
+                nkept++;
+            }
+            n = 0;
+            ok = 1;
+            hexish = 1;
+            if (c != '\n') {
+                /* the 39th char of a long line starts the next piece */
+                ok = (c >= 32 && c <= 126);
                 if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') ||
                       (c >= 'a' && c <= 'f') || c == ' '))
                     hexish = 0;
@@ -356,7 +361,7 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
             for (unsigned k = first; k < nkept && row < 38; ++k)
                 zero_fb_text(row++, kept[k % 24]);
             if (!nkept)
-                zero_fb_text(row++, "NO TEXT LINES");
+                zero_fb_text(row++, "NO MATCHING LINES");
         }
     } else {
         zero_fb_text(row++, "KERNEL LOG EMPTY");
