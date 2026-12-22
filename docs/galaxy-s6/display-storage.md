@@ -472,3 +472,28 @@ run. Fixing that needs a core-timebase offset the kernel can see per
 CPU (or a PSCI/firmware setup that equalizes CNTVOFF), which is real
 platform work; `cpus=1` boots fine meanwhile, and SMP is not on the
 path to a first SpringBoard. Parked with this evidence.
+
+
+### The real Darwin init runs on the 7420 (2026-12-22)
+
+The IPSW was unpacked (`sysimage/unpack.sh`: 3.1 GB rootfs, cryptex
+images, 2.6 GB dyld shared cache, DeviceTree.d22ap.im4p) and the
+userland built in WSL with `ALONE=1 PREBUILT=1` (`userland/build.sh`):
+`root.apfs` (4 MB, the whole root; init is its `/sbin/launchd`) and
+`system.apfs` (2.5 GB, for the later full boot). `root.apfs` went into
+the payload as `md0` (`rd=md0`).
+
+Photographed (two runs, 60 s and 80 s): BSD init, then the project's
+init running as process 1 - `LOAD_INIT_PROGRAM: ATTEMPTING TO LOAD
+/USR/APPLEINTERNAL/SBIN/LAUNCHD.DEVELOPMENT`, unode/alias creation for
+it, `GENERICARM PE: THIS SLOWER CORES STARTED TOO: 1 PROCESSORS
+RUNNING`, memory stats - with no panic at all. The 7420 now runs a
+Darwin userland init from its own APFS root.
+
+What this does not show yet: the real launchd, SpringBoard or any
+window - the 2.5 GB system image cannot ride in RECOVERY (34 MiB).
+Getting it aboard is the UFS work: a region the loader/kernel reads
+from USERDATA (the owner's sandbox requirement, plan.md), which is
+also where the boot menu lives (BOOT partition loader). The small
+image alone (ALONE=1) is the right size for RECOVERY and is what these
+runs used.
