@@ -317,7 +317,7 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
         volatile const uint8_t *log = (volatile const uint8_t *)log_pa;
         static char kept[24][39];
         unsigned nkept = 0, n = 0;
-        int ok = 1, hexish = 1;
+        int ok = 1, hexish = 1, following = 0;
         char cur[39];
 
         zero_fb_text(row++, "LOG - UFS/FILEVOL/ROOT/PANIC LINES:");
@@ -339,7 +339,10 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
             /* end of line, or cut at 38 */
             if (n > 1 && cur[0] == '0' && cur[1] == 'x')
                 hexish = 1;
-            if (n && ok && !hexish && nkept < 24 && diag_wanted(cur, n)) {
+            /* a matched line's continuation pieces (it is cut at 38) are
+             * kept too, until the real newline: the reason often sits
+             * past the first piece */
+            if (n && ok && !hexish && nkept < 24 && (following || diag_wanted(cur, n))) {
                 cur[n] = 0;
                 for (unsigned k = 0; k < 39; ++k) {
                     kept[nkept % 24][k] = cur[k];
@@ -347,10 +350,14 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
                         break;
                 }
                 nkept++;
+                following = 1;
             }
             n = 0;
             ok = 1;
             hexish = 1;
+            if (c == '\n') {
+                following = 0;
+            }
             if (c != '\n') {
                 /* the 39th char of a long line starts the next piece */
                 ok = (c >= 32 && c <= 126);
