@@ -282,16 +282,28 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
         unsigned nkept = 0, n = 0;
         int ok = 1, hexish = 1;
         char cur[39];
+        uint64_t from = 0;
 
         /* Keep only lines that are more than hex addresses (the stacktrace
          * lines after a panic crowd the panic text out of any tail):
-         * a line whose characters are all 0-9A-F and spaces is dropped. */
-        zero_fb_text(row++, "KERNEL LOG - TEXT LINES (NO HEX):");
-        for (uint64_t i = 0; i <= log_len; ++i) {
+         * a line whose characters are all 0-9A-F and spaces is dropped.
+         * Start at the first "panic(" and keep the first lines from there:
+         * the ring may have overwritten the rest, the linear head has it. */
+        for (uint64_t i = 0; i + 6 <= log_len; ++i) {
+            if (log[i] == 'p' && log[i+1] == 'a' && log[i+2] == 'n' &&
+                log[i+3] == 'i' && log[i+4] == 'c' && log[i+5] == '(') {
+                from = i;
+                break;
+            }
+        }
+        const unsigned cap = from ? 24 : ~0u;  /* from a panic: the first lines; else the last */
+
+        zero_fb_text(row++, from ? "KERNEL LOG - FROM FIRST PANIC(:" : "KERNEL LOG - TEXT LINES (NO HEX):");
+        for (uint64_t i = from; i <= log_len; ++i) {
             uint8_t c = i < log_len ? log[i] : (uint8_t)'\n';
 
             if (c == '\n' || c == '\r') {
-                if (n && ok && !hexish) {
+                if (n && ok && !hexish && nkept < cap) {
                     cur[n] = 0;
                     for (unsigned k = 0; k < 39; ++k) {
                         kept[nkept % 24][k] = cur[k];
@@ -312,7 +324,7 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
                 cur[n++] = (c < 32 || c > 126) ? (char)'.' : (char)c;
             } else {
                 /* long line: cut it here */
-                if (ok && !hexish) {
+                if (ok && !hexish && nkept < cap) {
                     cur[n] = 0;
                     for (unsigned k = 0; k < 39; ++k) {
                         kept[nkept % 24][k] = cur[k];
