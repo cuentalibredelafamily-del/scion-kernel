@@ -78,23 +78,6 @@ entry:
     cmp x9, x10
     b.lo 3b
     dsb sy
-    /* Previous attempt did not return (marker set): boot the system. */
-    ldr x28, =0x504d5441544c465a /* "ZFLTATMP" */
-    cmp x26, x28
-    b.ne 4f
-    cbz x27, 4f
-    ldr x0, =0x105C0000
-    ldr w14, =0x12345678
-    str w14, [x0, #0x808]
-    ldr w14, =0x12345670
-    str w14, [x0, #0x80c]
-    dsb sy
-    mov w14, #1
-    str w14, [x0, #0x400]
-    dsb sy
-5:  wfe
-    b 5b
-4:
     /* Log page at 0xC0100000 (7420 DRAM, above the payload window's
      * 0x40000000..0xC0000000 so the kernel never reuses it; /pram panic log
      * sits just below at 0xC0000000). Keep in step with loader.c LOG_BASE. */

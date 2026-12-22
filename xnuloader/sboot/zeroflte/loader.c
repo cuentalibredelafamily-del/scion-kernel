@@ -302,6 +302,10 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
         zero_fb_text(row++, "KERNEL LOG EMPTY");
     }
     zero_fb_text(row++, "PMU REBOOT IN 20 S");
+    /* The kernel came back: the attempt did not hang, so the attempt
+     * marker must not send the next entry straight to the system. */
+    ATTEMPT_MARK[0] = 0;
+    ATTEMPT_MARK[1] = 0;
     /* Cancel the rescue core before our own exit: it polls DRAM with
      * caches off, so clean the flag out first. */
     *(volatile uint64_t *)RESCUE_FLAG_ADDR = 1;
@@ -368,6 +372,29 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
     zero_fb_text(row++, "DIAG STAGE 1 - C ENTERED");
     zero_fb_hex(row++, "PREV MARK", PREV_MARK[0]);
     zero_fb_hex(row++, "PREV CNT", PREV_MARK[1]);
+    /* The last attempt jumped and never came back (hang, or the
+     * firmware turned the reset into another recovery entry): boot the
+     * system instead of trying again blindly. Clear the marker first so
+     * the next explicit entry is a real attempt, and say so on screen. */
+    if (PREV_MARK[0] == ATTEMPT_MAGIC && PREV_MARK[1] != 0) {
+        ATTEMPT_MARK[0] = 0;
+        ATTEMPT_MARK[1] = 0;
+        __asm__ volatile("dsb sy" : : : "memory");
+        zero_fb_text(row++, "PREV ATTEMPT DID NOT RETURN");
+        zero_fb_text(row++, "BOOTING SYSTEM IN 15 S");
+        wait_s(15);
+        {
+            volatile uint32_t *pmu = (volatile uint32_t *)0x105C0000UL;
+
+            pmu[0x808 / 4] = 0x12345678U;
+            pmu[0x80C / 4] = 0x12345670U;
+            __asm__ volatile("dsb sy" : : : "memory");
+            pmu[0x400 / 4] = 1;
+            __asm__ volatile("dsb sy" : : : "memory");
+        }
+        for (;;)
+            __asm__ volatile("wfe");
+    }
     zero_fb_hex(row++, "EL", el >> 2);
     zero_fb_hex(row++, "SCTLR", sctlr);
     zero_fb_hex(row++, "FDT", fdt);
