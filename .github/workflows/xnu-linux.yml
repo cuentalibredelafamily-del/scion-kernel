@@ -148,6 +148,15 @@ jobs:
           cp xnuloader/sboot/zeroflte/out/probe.Image out/probe-zeroflte.Image
           cp xnuloader/sboot/zeroflte/out/loader.Image out/loader-zeroflte.Image
 
+      - name: "The test /sbin/launchd (userland/src/hfs_test.c, as qemu/run-hfs-test.sh builds it)"
+        # The first process the kernel can run once a root filesystem mounts: a
+        # freestanding arm64 Mach-O that only proves exec of process 1 works.
+        run: |
+          source ./xnu-env.sh
+          xnu-clang -arch arm64 -Os -static -nostdlib -ffreestanding -fno-stack-protector -fno-builtin \
+            -Wl,-e,__start -Wl,-pagezero_size,0x100000000 -o out/launchd-test userland/src/hfs_test.c
+          file out/launchd-test
+
       - name: Loader (xnuloader/build.sh)
         # identity.h comes from the device tree of the builder's own IPSW (xnuloader/mkidentity.sh);
         # CI fetches nothing of Apple's, so it builds with the placeholder (no Apple data). Under AVF
