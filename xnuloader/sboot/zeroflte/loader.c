@@ -355,7 +355,7 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
 
         if ((at = diag_last(log, log_len, "panic on MPIDR")) != ~0ULL)
             row = diag_dump_from(log, log_len, at, 8, row);
-        if ((at = diag_last(log, log_len, "ufs: own: exynos7420")) != ~0ULL)
+        if ((at = diag_last(log, log_len, "ufs: own: list")) != ~0ULL)
             row = diag_dump_from(log, log_len, at, 22, row);
         if (row == first)
             zero_fb_text(row++, "NO MATCHING LINES");
