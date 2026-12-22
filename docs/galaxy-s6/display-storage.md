@@ -497,3 +497,36 @@ from USERDATA (the owner's sandbox requirement, plan.md), which is
 also where the boot menu lives (BOOT partition loader). The small
 image alone (ALONE=1) is the right size for RECOVERY and is what these
 runs used.
+
+
+### UFS own mode on the 7420: refused, and why (2026-12-22)
+
+The system image was placed in USERDATA as an ordinary file
+(`/data/hakios-system.apfs`, 2638880768 bytes) and its physical extents
+read host-side over adb from ext4 metadata only (no Python on the
+device, `/data` never mounted by iOS): 39 extents, manifest sha256
+`cff923a5...`, embedded in the small RAM image (`FILEVOL_EXTENTS`,
+`/redwood/share/system-extents.json`). Booted with
+`rd=md0 ufs_native=4 ufs_native_soc=exynos7420 system_apfs=filevol
+ufs_native_ro=1` and photographed:
+
+- `MPIDR 0x80000100`, `PSCI VER 0`, `AFFINITY 0xFFFFFFFF`,
+  `ON64 0`: the rescue core is started by SMC CPU_ON (the PSCI
+  AFFINITY_INFO is not implemented by this firmware, but CPU_ON is).
+- `UFS: OWN: EXYNOS7420: STEP 1 OF 5 ... CONTROLLER AT 15570000 ...`
+  then the refusal: `UFS: OWN: NOT USED: NOT ENABLED, AND ON THIS SoC
+  ITS PHY, CLOCKS AND POWER ARE UEFI'S TO SET UP, NOT THIS KERNEL's`.
+- `FILEVOL: NO USABLE USERDATA GPT PARTITION (6, BLOCK SIZE 0)`, root
+  falls back to `md0`, and `exec /sbin/launchd` fails ENOENT (the
+  small image's init is at a different path than the system image's
+  stage0).
+
+S-Boot disables the UFS controller (HCE=0) when it hands over, and the
+7420's `ufshc_soc` entry does not let this kernel enable it
+(`may_enable` unset): the 7420's UFS PHY, clocks and power setup is a
+real driver task (Samsung's `ufs-exynos.c`/`phy-exynos-ufs.c`: CMU_UFS
+gates, the PHY block at 0x15571800, PMU UFS_PHY_CONTROL at
+0x105C0720). Until that is ported, own mode cannot reach the storage,
+and filevol has no device to bind. Everything else of the path is
+ready and verified: the file, the extents, the manifest, the driver's
+GPT/bounds checks and the read-only policy.
