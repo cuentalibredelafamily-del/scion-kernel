@@ -58,6 +58,20 @@ UART_SCLK = 200000000  # /* guess: 200 MHz as serial_0; baud unverified on hardw
 
 BOOT_MANIFEST_HASH = hashlib.sha384(b'zeroflte boot manifest').digest()
 
+# NVRAM proxy image: IONVRAMV3Handler's store header ('NVV3', version 1,
+# system_size 0, common_size = the header). Size is our choice; the handler
+# takes the bank size from /chosen.
+NVRAM_BANK_SIZE = 0x2000
+
+
+def nvram_v3_empty():
+    # struct v3_store_header, packed, little endian (IONVRAMV3Handler.cpp):
+    # name 'NVV3', size, generation, state, flags, version 1, reserved,
+    # system_size, common_size. The C constant 'NVV3' is 0x4E565633 (N most
+    # significant), and common_size counts the header itself (24 bytes).
+    hdr = struct.pack('<IIIBBBBII', 0x4E565633, NVRAM_BANK_SIZE, 1, 0, 0, 1, 0, 0, 24)
+    return hdr + bytes(NVRAM_BANK_SIZE - len(hdr))
+
 # CPU topology from exynos7420.dtsi. /* L */
 # cpu@100-103: Cortex-A53, MPIDR aff1=1 aff0=0-3 (regs 0x100..0x103)
 # cpu@0-3:     Cortex-A57, MPIDR aff1=0 aff0=0-3 (regs 0x0..0x3)
@@ -97,6 +111,15 @@ def build(ncpus=1):
         # also works (it refuses without the property). 7420 firmware is EL3.
         ('psci-method', mkadt.cstr('smc')),
         ('embedded-panic-log-size', mkadt.u32(PANIC_LOG_SIZE)),
+        # NVRAM: IODTNVRAM::initImageFormat (IONVRAM.cpp) reads these and
+        # panics unless a format handler accepts the proxy image. An empty
+        # V3 store (header only: 'NVV3', version 1) is valid, so no actual
+        # variables exist yet; nothing persists across boots (there is no
+        # NVRAM controller driver for this phone yet).
+        ('nvram-bank-size', mkadt.u32(NVRAM_BANK_SIZE)),
+        ('nvram-bank-count', mkadt.u32(1)),
+        ('nvram-raw', mkadt.u32(0)),
+        ('nvram-proxy-data', nvram_v3_empty()),
     ], [mkadt.node('memory-map', [ph(),
         # Framebuffer reservation so XNU doesn't trample the scanout.
         ('frame-buffer', struct.pack('<4Q', FB_BASE, FB_SIZE, 0, 0)),
@@ -163,6 +186,13 @@ def build(ncpus=1):
         ('reg', mkadt.u64(PRAM_BASE, PRAM_SIZE)),
     ])
 
+    # /options: IODTNVRAM wraps this node (IOPlatformExpertDevice::createNVRAM)
+    # and IOPlatformExpert::processTopLevel asserts gIOOptionsEntry != NULL.
+    # An empty NVRAM node is enough to exist; its variables come from boots
+    # that write them. (On the S9's ios-27 base the code path differs, which
+    # is why its ADT has none.)
+    options = mkadt.node('options', [ph()])
+
     fbcon = mkadt.node('sweet-fbcon', [
         ph(),
         ('reg', mkadt.u64(FB_BASE, FB_SIZE)),
@@ -182,7 +212,7 @@ def build(ncpus=1):
         ('manufacturer', mkadt.cstr('Samsung')),
         ('#address-cells', mkadt.u32(2)),
         ('#size-cells', mkadt.u32(2)),
-    ], [chosen, defaults, cpus, arm_io, fbcon, pram] + product)
+    ], [chosen, defaults, cpus, arm_io, fbcon, pram, options] + product)
 
 
 if __name__ == '__main__':

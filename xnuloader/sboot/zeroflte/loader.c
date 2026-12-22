@@ -296,7 +296,9 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
             while (k < 13 && log[i + k] == (uint8_t)head[k])
                 ++k;
             if (k == 13) {
-                from = i;
+                /* a little before: the DEBUG_ERROR that says which
+                 * require() failed is logged just ahead of the panic */
+                from = i > 400 ? i - 400 : 0;
                 break;
             }
         }
