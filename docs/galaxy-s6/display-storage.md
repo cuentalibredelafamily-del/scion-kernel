@@ -434,3 +434,24 @@ ramdisk `md0` image, then UFS for persistence) and, beyond that, the
 iOS userland of the plan's later steps. The `#define` checkpoint
 bisection (5,11,30,42,14,17) and the panic log above document how it
 was located.
+
+
+### Process 1 runs on the 7420 (2026-12-22)
+
+With an APFS ramdisk (`tools/apfs/mkapfs.py`, the kernel's read-only
+APFS) appended to the payload and `rd=md0`, BSD mounts it as root and
+execs `/sbin/launchd`. Photographed along the way:
+
+- First run: `PROCESS 1 EXEC OF /SBIN/LAUNCHD FAILED, ERRNO 13` - the
+  file had no execute bit (Windows host modes). `mkapfs.py` takes modes
+  from a manifest (`Root=DIR,manifest=FILE`, tab-separated
+  `mode uid gid path`); the path must be relative (`sbin/launchd`, not
+  `/sbin/launchd` - it is split on `/`) and the mode carries the type
+  bits (`100755`).
+- Second run: the exec succeeds, the test program (the CI-built
+  `hfs_test` Mach-O) runs as process 1 and exits, and the kernel
+  panics `INITPROC FAILED TO START - EXIT REASON NAMESPACE 2 SUBCODE
+  0x4` - which is the kernel doing the right thing: a process 1 that
+  exits is fatal. Mount, exec and userland execution are proven on
+  hardware; what is missing is a real Darwin userland (the repo's
+  `userland/src/init.c` + Apple's launchd), not a kernel path.
