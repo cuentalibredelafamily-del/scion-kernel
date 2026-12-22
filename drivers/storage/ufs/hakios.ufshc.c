@@ -412,6 +412,7 @@ static const struct ufshc_soc hc_socs[] = {
 		.carve_pa = EXYNOS_7420_MEM_UFS_PA, .carve_size = EXYNOS_7420_MEM_UFS_SIZE, .carve_wc = 512u << 10,
 		.default_slots = 1, .cnr = true,
 		.look = exynos_look, .adopt = exynos_adopt, .nexus = exynos_nexus, .give_back = exynos_give_back,
+		.cold = exynos7420_ufs_cold,
 	},
 	/*
 	 * The Pixel 10's (Tensor G5, "google,ufshc" at 0x3C400000), from Google's ufs-google.c, lga/ufs-platform.h and
@@ -656,6 +657,28 @@ hc_dma_sync(const volatile void *p, size_t bytes)
 #define PMA_CDR_AFC_DONE        0x40u
 
 static uint32_t exy_nexus_at_start;
+
+/*
+ * ufs_native_cold=1: the 7420's UFS PHY power. S-Boot hands over with the
+ * controller disabled (HCE 0); Samsung's exynos_ufs_ctrl_phy_pwr() writes
+ * bit 0 of PMU UFS_PHY_CONTROL (0x105C0720, the ufs-phy-sys node) to
+ * bypass the PHY isolation before the HCI is set up. The HCI clocks are
+ * not ungated here: when they are stopped, HCE does not read back and the
+ * generic enable path reports it (the rescue core covers a bus hang).
+ */
+static const char *
+exynos7420_ufs_cold(void)
+{
+    vm_offset_t va = ml_io_map((vm_offset_t)(EXY_PMU_PHY_PA & ~(uint64_t)PAGE_MASK), PAGE_SIZE);
+    volatile uint32_t *reg;
+
+    if (va == 0) {
+        return "cannot map the UFS PHY power register";
+    }
+    reg = (volatile uint32_t *)(va + (EXY_PMU_PHY_PA & PAGE_MASK));
+    *reg = (*reg & ~1u) | 1u;
+    return NULL;
+}
 
 static uint32_t
 exy_peek(uint64_t pa)
@@ -3482,7 +3505,9 @@ hc_own_probe(const char *name, uint32_t mode, uint32_t step)
 				    "read checks it once more\n", hc_soc->prd_entry);
 			}
 		}
-	} else if (!hc_soc->may_enable) {
+	} else if (!hc_soc->may_enable && !hc_enabled_here) {
+		/* (hc_enabled_here: the SoC's cold hook, ufs_native_cold=1, already
+		 * set the PHY and clocks up, so the generic enable may run) */
 		no = "not enabled, and on this SoC its PHY, clocks and power are UEFI's to set up, not this kernel's";
 	}
 	if (no != NULL) {
