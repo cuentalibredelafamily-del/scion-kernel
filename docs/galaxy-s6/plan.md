@@ -77,3 +77,29 @@ is prior art (iOS 12.5.8 to SpringBoard, no touch, slow, built on the S7 herolte
 
 `zerotool` (this repo, `zerotool/`): wraps `op10tool` and `oneios-tool`:
 `boot-log`, `panic`, `log --follow`, `ctl`, `phone`.
+
+
+## Product requirements from the owner (2026-12-22)
+
+- iOS lives in a **dedicated, sandboxed region**: it must not touch the
+  other system partitions.
+- Space: at least **2 GB free for the Android user** and **2 GB free
+  for installs on the iOS side**.
+- On every restart a **menu** asks: open Android or open iOS.
+
+How this maps to what the phone allows, to be refined as the port
+boots:
+
+- The SM-G920F GPT has no free space for a new partition (21 by-name
+  entries, USERDATA 21.9 GiB). Repartitioning means touching the GPT,
+  which sits beside the bootloader: only with full backups and an
+  explicit decision, never blind. The safe first shape is a dedicated
+  LBA range **inside USERDATA** (sda19) that the loader hands to XNU as
+  its own disk, with Android keeping its own 2 GB-and-more of free
+  space; the UFS driver already addresses by LBA range, not by name.
+- The menu belongs in the BOOT (sda5) loader, the only boot path that
+  runs on every restart (S-Boot loads BOOT normally, RECOVERY only by
+  combo or PMU request). It would offer Android (chainload the saved
+  original boot image) or iOS (our loader). BOOT is on the allowed
+  write list; BOTA0/BOTA1/EFS/PARAM/PERSISTENT and the bootloader stay
+  untouched.
