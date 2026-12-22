@@ -530,3 +530,34 @@ gates, the PHY block at 0x15571800, PMU UFS_PHY_CONTROL at
 and filevol has no device to bind. Everything else of the path is
 ready and verified: the file, the extents, the manifest, the driver's
 GPT/bounds checks and the read-only policy.
+
+
+### UFS: the link is up, NOP OUT is not answered (2026-12-22)
+
+With `ufs_native_cold=1` (the 7420's PHY power, PMU UFS_PHY_CONTROL bit
+0) and `ufs_native_step=5`, own mode on the 7420 gets much further,
+photographed step by step:
+
+- controller read: `CAP 0383FF0F` (16 slots, 64-bit), `VER 00000200`,
+  `HCE 0`, `HCS 0000010F` (device present, list ready), S-Boot's list at
+  `B0001000`, `RUN 1`;
+- `ENABLING IT HERE` -> `HCE 1`;
+- `DME_LINKSTARTUP 1: RESULT 0, HCS 0000010F` - **the UFS link starts**;
+- memory: the driver's list and slots come from the video_ext carve
+  (`F0E00000`), the linker outside XNU's RAM;
+- `LIST ... IN`, `1 SLOT(S) OF 256 KB ... PRDT ENTRIES OF 128 BYTES`,
+- then: `SLOT 0 <NOP OUT>: NOT DONE IN 10 S (DOORBELL 00000000, HCS
+  0000010F): THIS PATH IS OFF FROM NOW ON`, with the descriptor
+  `10000000`, `UTRLRSR 00000000` and `UTRL_NEXUS_TYPE 00000000` in the
+  stuck analysis.
+
+So PHY, link and list setup work, but the controller does not execute
+the NOP OUT: the doorbell does not even stay set and UTRLRSR reads 0
+again. That is the host-side init Samsung does after the PHY: an HCI
+software reset, the HCI core clock, UniPro configuration, the device's
+hibern8/power mode before the first command (exynos_ufs_host_init /
+post_link in ufs-exynos.c). Next is porting that sequence into the 7420
+own-mode path, using the BSP as the reference.
+
+Phone state: RECOVERY holds this loader image (not TWRP); Android boots
+normally and TWRP is restored by flashing the backed-up image.
