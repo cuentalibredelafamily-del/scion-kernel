@@ -280,25 +280,18 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
         volatile const uint8_t *log = (volatile const uint8_t *)log_pa;
         static char kept[24][39];
         unsigned nkept = 0, n = 0;
-        int ok = 1;
+        int ok = 1, hexish = 1;
         char cur[39];
-        uint64_t from = 0;
 
-        /* Find the last "panic" and start a little before it: the panic
-         * text is what says why the kernel stopped (the stackshot lines
-         * after it crowded it out of a plain tail). */
-        for (uint64_t i = 0; i + 5 <= log_len; ++i) {
-            if (log[i] == 'p' && log[i+1] == 'a' && log[i+2] == 'n' &&
-                log[i+3] == 'i' && log[i+4] == 'c') {
-                from = i > 160 ? i - 160 : 0;
-            }
-        }
-        zero_fb_text(row++, from ? "KERNEL LOG - FROM LAST PANIC:" : "KERNEL LOG - LAST TEXT LINES:");
-        for (uint64_t i = from; i <= log_len; ++i) {
+        /* Keep only lines that are more than hex addresses (the stacktrace
+         * lines after a panic crowd the panic text out of any tail):
+         * a line whose characters are all 0-9A-F and spaces is dropped. */
+        zero_fb_text(row++, "KERNEL LOG - TEXT LINES (NO HEX):");
+        for (uint64_t i = 0; i <= log_len; ++i) {
             uint8_t c = i < log_len ? log[i] : (uint8_t)'\n';
 
             if (c == '\n' || c == '\r') {
-                if (n && ok) {
+                if (n && ok && !hexish) {
                     cur[n] = 0;
                     for (unsigned k = 0; k < 39; ++k) {
                         kept[nkept % 24][k] = cur[k];
@@ -309,13 +302,17 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
                 }
                 n = 0;
                 ok = 1;
+                hexish = 1;
             } else if (n < 38) {
                 if (c < 32 || c > 126)
                     ok = 0;
+                if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') ||
+                      (c >= 'a' && c <= 'f') || c == ' '))
+                    hexish = 0;
                 cur[n++] = (c < 32 || c > 126) ? (char)'.' : (char)c;
             } else {
                 /* long line: cut it here */
-                if (ok) {
+                if (ok && !hexish) {
                     cur[n] = 0;
                     for (unsigned k = 0; k < 39; ++k) {
                         kept[nkept % 24][k] = cur[k];
@@ -326,6 +323,10 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
                 }
                 n = 0;
                 ok = (c >= 32 && c <= 126);
+                hexish = 1;
+                if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') ||
+                      (c >= 'a' && c <= 'f') || c == ' '))
+                    hexish = 0;
                 cur[n++] = ok ? (char)c : (char)'.';
             }
         }
