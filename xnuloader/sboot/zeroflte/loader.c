@@ -270,33 +270,63 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
     zero_fb_hex(row++, "LOGPA", log_pa);
     zero_fb_hex(row++, "LOGLEN", log_len);
     if (log_pa && log_len) {
+        /*
+         * The log is a 256 KiB linear head then a wrapping ring
+         * (loader_return.c), so a raw tail slice can be stale ring
+         * bytes. Scan the whole log line by line and keep only lines
+         * that are printable text, remembering the last ones: those are
+         * the newest messages, wherever the ring put them.
+         */
         volatile const uint8_t *log = (volatile const uint8_t *)log_pa;
-        uint64_t start = log_len > 1400 ? log_len - 1400 : 0;
-        char line[40];
-        unsigned n = 0;
+        static char kept[24][39];
+        unsigned nkept = 0, n = 0;
+        int ok = 1;
+        char cur[39];
 
-        zero_fb_text(row++, "KERNEL LOG TAIL:");
-        for (uint64_t i = start; i < log_len && row < 38; ++i) {
-            uint8_t c = log[i];
+        zero_fb_text(row++, "KERNEL LOG - LAST TEXT LINES:");
+        cur[0] = 0;
+        for (uint64_t i = 0; i <= log_len; ++i) {
+            uint8_t c = i < log_len ? log[i] : (uint8_t)'\n';
 
             if (c == '\n' || c == '\r') {
-                if (c == '\r')
-                    continue;
-                line[n] = 0;
-                zero_fb_text(row++, n ? line : " ");
-                n = 0;
-            } else {
-                line[n++] = (c >= 32 && c < 127) ? (char)c : '.';
-                if (n == 38) {
-                    line[n] = 0;
-                    zero_fb_text(row++, line);
-                    n = 0;
+                if (n && ok) {
+                    cur[n] = 0;
+                    for (unsigned k = 0; k < 39; ++k) {
+                        kept[nkept % 24][k] = cur[k];
+                        if (!cur[k])
+                            break;
+                    }
+                    nkept++;
                 }
+                n = 0;
+                ok = 1;
+            } else if (n < 38) {
+                if (c < 32 || c > 126)
+                    ok = 0;
+                cur[n++] = (c < 32 || c > 126) ? (char)'.' : (char)c;
+            } else {
+                /* long line: cut it here */
+                if (ok) {
+                    cur[n] = 0;
+                    for (unsigned k = 0; k < 39; ++k) {
+                        kept[nkept % 24][k] = cur[k];
+                        if (!cur[k])
+                            break;
+                    }
+                    nkept++;
+                }
+                n = 0;
+                ok = (c >= 32 && c <= 126);
+                cur[n++] = ok ? (char)c : (char)'.';
             }
         }
-        if (n && row < 38) {
-            line[n] = 0;
-            zero_fb_text(row++, line);
+        {
+            unsigned first = nkept > 24 ? nkept - 24 : 0;
+
+            for (unsigned k = first; k < nkept && row < 38; ++k)
+                zero_fb_text(row++, kept[k % 24]);
+            if (!nkept)
+                zero_fb_text(row++, "NO TEXT LINES");
         }
     } else {
         zero_fb_text(row++, "KERNEL LOG EMPTY");
