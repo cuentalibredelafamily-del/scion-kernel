@@ -1,4 +1,4 @@
-﻿/* SPDX-License-Identifier: GPL-2.0-only
+/* SPDX-License-Identifier: GPL-2.0-only
  * zeroflte (SM-G920F, Exynos 7420) minimal S-Boot loader for SWEETXNU v1.
  *
  * It finds a SWEETXNU payload appended to this boot image (or in S-Boot's
@@ -227,7 +227,7 @@ static int overlaps(uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1)
  * bisection (5 = after MMU enable, 4 = before it, 3 = after bootstrap
  * tables, 2/1 = start_first_cpu entry), set 0 to disable.
  */
-#define DIAG_CHECKPOINT 4ULL
+#define DIAG_CHECKPOINT 5ULL
 extern char diag_trampoline[];
 
 static uint64_t patch_stub_slot(uint64_t win_lo, uint64_t win_hi, uint64_t stub_pa, uint64_t slide)
