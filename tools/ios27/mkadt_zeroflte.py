@@ -118,6 +118,7 @@ def build(ncpus=1):
         # NVRAM controller driver for this phone yet).
         ('nvram-bank-size', mkadt.u32(NVRAM_BANK_SIZE)),
         ('nvram-bank-count', mkadt.u32(1)),
+        ('nvram-current-bank', mkadt.u32(0)),  # getNVRAMProperties() requires it too
         ('nvram-raw', mkadt.u32(0)),
         ('nvram-proxy-data', nvram_v3_empty()),
     ], [mkadt.node('memory-map', [ph(),
