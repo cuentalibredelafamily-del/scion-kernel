@@ -344,6 +344,7 @@ static const char *exynos_look(bool link);
 static const char *exynos_adopt(void);
 static void exynos_nexus(uint32_t slot, bool scsi);
 static void exynos_give_back(void);
+static const char *exynos7420_ufs_cold(void);
 static const char *lga_look(bool link);
 static const char *lga_cold(void);
 static void lga_nexus(uint32_t slot, bool scsi);
