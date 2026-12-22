@@ -282,10 +282,19 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
         unsigned nkept = 0, n = 0;
         int ok = 1;
         char cur[39];
+        uint64_t from = 0;
 
-        zero_fb_text(row++, "KERNEL LOG - LAST TEXT LINES:");
-        cur[0] = 0;
-        for (uint64_t i = 0; i <= log_len; ++i) {
+        /* Find the last "panic" and start a little before it: the panic
+         * text is what says why the kernel stopped (the stackshot lines
+         * after it crowded it out of a plain tail). */
+        for (uint64_t i = 0; i + 5 <= log_len; ++i) {
+            if (log[i] == 'p' && log[i+1] == 'a' && log[i+2] == 'n' &&
+                log[i+3] == 'i' && log[i+4] == 'c') {
+                from = i > 160 ? i - 160 : 0;
+            }
+        }
+        zero_fb_text(row++, from ? "KERNEL LOG - FROM LAST PANIC:" : "KERNEL LOG - LAST TEXT LINES:");
+        for (uint64_t i = from; i <= log_len; ++i) {
             uint8_t c = i < log_len ? log[i] : (uint8_t)'\n';
 
             if (c == '\n' || c == '\r') {
