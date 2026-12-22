@@ -455,3 +455,20 @@ execs `/sbin/launchd`. Photographed along the way:
   exits is fatal. Mount, exec and userland execution are proven on
   hardware; what is missing is a real Darwin userland (the repo's
   `userland/src/init.c` + Apple's launchd), not a kernel path.
+
+
+### SMP: the second A53 starts, then a timebase assert (2026-12-22)
+
+With `cpus=2` (the rescue core moved to the A53 `0x103` so PSCI CPU_ON
+does not collide with the kernel's own starts), the log shows
+`ARM_CPU_INIT(): CPU 1 ONLINE` and the GICv2 setup on CPU 1 - the
+secondary core really starts through PSCI on this firmware. Then the
+kernel panics in `recount_processor_run` (`recount.c:964`,
+`(snap->rsn_time_mach & RCT_PR_IDLING) == 0`), and its own GIC line
+prints `CNTPCT - CNTVCT = 0x3EED...` (~2^50 ticks): the virtual
+counter offset is per-core (CNTVOFF_EL2 is banked), so the two cores
+disagree about the timebase unless CNTVOFF is equalized before they
+run. Fixing that needs a core-timebase offset the kernel can see per
+CPU (or a PSCI/firmware setup that equalizes CNTVOFF), which is real
+platform work; `cpus=1` boots fine meanwhile, and SMP is not on the
+path to a first SpringBoard. Parked with this evidence.
