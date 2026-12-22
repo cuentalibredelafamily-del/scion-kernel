@@ -247,40 +247,76 @@ static uint64_t patch_stub_slot(uint64_t win_lo, uint64_t win_hi, uint64_t stub_
     return 0;
 }
 
-/* Is this log line one the diag keeps? Storage bring-up, the root
- * choice, and panics; everything else would push them off the screen. */
-static int
-diag_has(const char *s, unsigned n, const char *kw)
+/* Last occurrence of needle in the log, case-insensitively, or ~0. */
+static uint64_t
+diag_last(const volatile uint8_t *log, uint64_t len, const char *needle)
 {
-    unsigned len = 0;
+    uint64_t nlen = 0, at = ~0ULL;
 
-    while (kw[len])
-        ++len;
-    for (unsigned i = 0; i + len <= n; ++i) {
-        unsigned k = 0;
+    while (needle[nlen])
+        ++nlen;
+    for (uint64_t i = 0; i + nlen <= len; ++i) {
+        uint64_t k = 0;
 
-        while (k < len) {
-            char c = s[i + k];
+        while (k < nlen) {
+            uint8_t c = log[i + k];
 
             if (c >= 'A' && c <= 'Z')
-                c = (char)(c - 'A' + 'a');
-            if (c != kw[k])
+                c = (uint8_t)(c - 'A' + 'a');
+            if (c != (uint8_t)needle[k])
                 break;
             ++k;
         }
-        if (k == len)
-            return 1;
+        if (k == nlen)
+            at = i;
     }
-    return 0;
+    return at;
 }
 
-/* (a chain of calls with literals, not a table: a pointer table would need
- * absolute relocations, which a position-independent Image cannot have) */
-static int
-diag_wanted(const char *s, unsigned n)
+/* Print text pieces from `at` on (lines are cut at 38 columns, as the
+ * screen shows them), at most `max`, skipping hex-address pieces.
+ * Returns the next free row. */
+static unsigned
+diag_dump_from(const volatile uint8_t *log, uint64_t log_len, uint64_t at, unsigned max, unsigned row)
 {
-    return diag_has(s, n, "ufs") || diag_has(s, n, "filevol") || diag_has(s, n, "panic") ||
-           diag_has(s, n, "root") || diag_has(s, n, "disk");
+    char cur[39];
+    unsigned cl = 0, n = 0;
+    int ok = 1, hexish = 1;
+
+    for (uint64_t i = at; i <= log_len && n < max; ++i) {
+        uint8_t c = i < log_len ? log[i] : (uint8_t)'\n';
+
+        if (c == '\r')
+            continue;
+        if (c != '\n' && cl < 38) {
+            if (c < 32 || c > 126)
+                ok = 0;
+            if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') ||
+                  (c >= 'a' && c <= 'f') || c == ' '))
+                hexish = 0;
+            cur[cl++] = (c < 32 || c > 126) ? (char)'.' : (char)c;
+            continue;
+        }
+        if (cl > 1 && cur[0] == '0' && cur[1] == 'x')
+            hexish = 1;                         /* a raw frame address piece */
+        if (cl && ok && !hexish) {
+            cur[cl] = 0;
+            zero_fb_text(row++, cur);
+            n++;
+        }
+        cl = 0;
+        ok = 1;
+        hexish = 1;
+        if (c != '\n') {
+            /* the 39th column starts the next piece */
+            ok = (c >= 32 && c <= 126);
+            if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') ||
+                  (c >= 'a' && c <= 'f') || c == ' '))
+                hexish = 0;
+            cur[cl++] = ok ? (char)c : (char)'.';
+        }
+    }
+    return row;
 }
 
 /* Entered from diag_trampoline (loader.S) with the kernel's log and the
@@ -307,74 +343,24 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
     zero_fb_hex(row++, "LOGLEN", log_len);
     if (log_pa && log_len) {
         /*
-         * The log is a 256 KiB linear head then a wrapping ring
-         * (loader_return.c). Scan all of it and keep the last 24 text
-         * lines that matter for a bring-up: storage (ufs/filevol), the
-         * root device choice, and any panic. Hex-address lines are
-         * dropped (they only crowd the screen; backtraces are
-         * symbolized host-side).
+         * Deterministic dump: the log is a 256 KiB linear head then a
+         * wrapping ring (loader_return.c), so instead of a raw tail,
+         * find the last occurrence of what matters and print what
+         * follows it. Panic first (the reason), then the storage
+         * bring-up's refusal, then the root device line.
          */
         volatile const uint8_t *log = (volatile const uint8_t *)log_pa;
-        static char kept[24][39];
-        unsigned nkept = 0, n = 0;
-        int ok = 1, hexish = 1, following = 0;
-        char cur[39];
+        unsigned first = row;
+        uint64_t at;
 
-        zero_fb_text(row++, "LOG - UFS/FILEVOL/ROOT/PANIC LINES:");
-        for (uint64_t i = 0; i <= log_len; ++i) {
-            uint8_t c = i < log_len ? log[i] : (uint8_t)'\n';
-
-            if (c == '\r') {
-                continue;
-            }
-            if (c != '\n' && n < 38) {
-                if (c < 32 || c > 126)
-                    ok = 0;
-                if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') ||
-                      (c >= 'a' && c <= 'f') || c == ' '))
-                    hexish = 0;
-                cur[n++] = (c < 32 || c > 126) ? (char)'.' : (char)c;
-                continue;
-            }
-            /* end of line, or cut at 38 */
-            if (n > 1 && cur[0] == '0' && cur[1] == 'x')
-                hexish = 1;
-            /* a matched line's continuation pieces (it is cut at 38) are
-             * kept too, until the real newline: the reason often sits
-             * past the first piece */
-            if (n && ok && !hexish && (following || diag_wanted(cur, n))) {
-                cur[n] = 0;
-                for (unsigned k = 0; k < 39; ++k) {
-                    kept[nkept % 24][k] = cur[k];
-                    if (!cur[k])
-                        break;
-                }
-                nkept++;
-                following = 1;
-            }
-            n = 0;
-            ok = 1;
-            hexish = 1;
-            if (c == '\n') {
-                following = 0;
-            }
-            if (c != '\n') {
-                /* the 39th char of a long line starts the next piece */
-                ok = (c >= 32 && c <= 126);
-                if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') ||
-                      (c >= 'a' && c <= 'f') || c == ' '))
-                    hexish = 0;
-                cur[n++] = ok ? (char)c : (char)'.';
-            }
-        }
-        {
-            unsigned first = nkept > 24 ? nkept - 24 : 0;
-
-            for (unsigned k = first; k < nkept && row < 38; ++k)
-                zero_fb_text(row++, kept[k % 24]);
-            if (!nkept)
-                zero_fb_text(row++, "NO MATCHING LINES");
-        }
+        if ((at = diag_last(log, log_len, "panic on MPIDR")) != ~0ULL)
+            row = diag_dump_from(log, log_len, at, 8, row);
+        if ((at = diag_last(log, log_len, "own: not used")) != ~0ULL)
+            row = diag_dump_from(log, log_len, at, 10, row);
+        if ((at = diag_last(log, log_len, "filevol:")) != ~0ULL)
+            row = diag_dump_from(log, log_len, at, 6, row);
+        if (row == first)
+            zero_fb_text(row++, "NO MATCHING LINES");
     } else {
         zero_fb_text(row++, "KERNEL LOG EMPTY");
     }
