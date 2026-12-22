@@ -30,7 +30,7 @@
 /* Rescue-core cancel flag (loader.S rescue_entry polls it, caches off,
  * so writers here must clean it to DRAM -- zero_diag_c does). */
 #define RESCUE_FLAG_ADDR (LOG_BASE + 0x800UL)
-#define RESCUE_MPIDR     0x101ULL   /* second Cortex-A53 (exynos7420.dtsi cpu@101) */
+#define RESCUE_MPIDR     0x103ULL   /* fourth Cortex-A53 (exynos7420.dtsi cpu@103): the kernel starts cores from 0x100 up */
 #define PSCI_CPU_ON_64   0xC4000003ULL
 #define PSCI_CPU_ON_32   0x84000003ULL
 #define PSCI_VERSION     0x84000000ULL
@@ -592,7 +592,7 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
                 uintptr_t rescue_pa = (uintptr_t)_start +
                     ((uintptr_t)rescue_entry - (uintptr_t)_start);
                 uint64_t me = LOGP[22];
-                uint64_t target = (me & 0xff) != 1 ? RESCUE_MPIDR : 0x102ULL; /* never our own core */
+                uint64_t target = (me & 0xff) != 3 ? RESCUE_MPIDR : 0x102ULL; /* never our own core */
                 long on32, on;
 
                 zero_fb_hex(row++, "INFORM2 IN", LOGP[20]);
