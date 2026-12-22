@@ -289,20 +289,26 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
          * a line whose characters are all 0-9A-F and spaces is dropped.
          * Start at the first "panic(" and keep the first lines from there:
          * the ring may have overwritten the rest, the linear head has it. */
-        for (uint64_t i = 0; i + 6 <= log_len; ++i) {
-            if (log[i] == 'p' && log[i+1] == 'a' && log[i+2] == 'n' &&
-                log[i+3] == 'i' && log[i+4] == 'c' && log[i+5] == '(') {
+        for (uint64_t i = 0; i + 13 <= log_len; ++i) {
+            static const char head[] = "panic on MPIDR";
+            unsigned k = 0;
+
+            while (k < 13 && log[i + k] == (uint8_t)head[k])
+                ++k;
+            if (k == 13) {
                 from = i;
                 break;
             }
         }
         const unsigned cap = from ? 24 : ~0u;  /* from a panic: the first lines; else the last */
 
-        zero_fb_text(row++, from ? "KERNEL LOG - FROM FIRST PANIC(:" : "KERNEL LOG - TEXT LINES (NO HEX):");
+        zero_fb_text(row++, from ? "KERNEL LOG - FROM PANIC ON MPIDR:" : "KERNEL LOG - TEXT LINES (NO HEX):");
         for (uint64_t i = from; i <= log_len; ++i) {
             uint8_t c = i < log_len ? log[i] : (uint8_t)'\n';
 
             if (c == '\n' || c == '\r') {
+                if (n > 1 && cur[0] == '0' && cur[1] == 'x')
+                    hexish = 1;                     /* a raw frame address line */
                 if (n && ok && !hexish && nkept < cap) {
                     cur[n] = 0;
                     for (unsigned k = 0; k < 39; ++k) {
