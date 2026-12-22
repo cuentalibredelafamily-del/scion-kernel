@@ -342,7 +342,7 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
             /* a matched line's continuation pieces (it is cut at 38) are
              * kept too, until the real newline: the reason often sits
              * past the first piece */
-            if (n && ok && !hexish && nkept < 24 && (following || diag_wanted(cur, n))) {
+            if (n && ok && !hexish && (following || diag_wanted(cur, n))) {
                 cur[n] = 0;
                 for (unsigned k = 0; k < 39; ++k) {
                     kept[nkept % 24][k] = cur[k];
