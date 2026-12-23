@@ -678,6 +678,18 @@ exynos7420_ufs_cold(void)
     }
     reg = (volatile uint32_t *)(va + (EXY_PMU_PHY_PA & PAGE_MASK));
     *reg = (*reg & ~1u) | 1u;
+    /* Samsung's exynos_ufs_host_reset: UniPro and link soft reset before the
+     * HCI is enabled (its own exynos_ufs_host_init also gates the HCI core
+     * clock around this; the clock gates are not touched here). */
+    vs_write(EXY_SW_RST, 3);
+    for (int i = 0; i < 1000; i++) {
+        if ((vs_read(EXY_SW_RST) & 3) == 0) {
+            break;
+        }
+    }
+    if (vs_read(EXY_SW_RST) & 3) {
+        return "the host software reset (UniPro+link) did not finish";
+    }
     return NULL;
 }
 
