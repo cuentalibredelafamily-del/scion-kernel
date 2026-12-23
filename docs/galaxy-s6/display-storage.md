@@ -561,3 +561,25 @@ own-mode path, using the BSP as the reference.
 
 Phone state: RECOVERY holds this loader image (not TWRP); Android boots
 normally and TWRP is restored by flashing the backed-up image.
+
+
+### UFS host bring-up: the port map (2026-12-22, to continue)
+
+State proven on hardware: PHY power (PMU bit 0) lets `DME_LINKSTARTUP`
+succeed and the controller take our list (v52); adding the BSP's
+UniPro+link soft reset (`HCI_SW_RST`, vendor 0x50) makes link startup
+return RESULT 0 but the device never reports present again
+(`DME_LINKSTARTUP 1/2/3: RESULT 0, HCS ...`, v53-v55): a reset link
+needs the M-PHY re-initialized. The BSP sequence to port, in order,
+from Samsung's `drivers/scsi/ufs/ufs-exynos.c` (7420):
+`exynos_ufs_host_reset` (done: SW reset), `exynos_ufs_phy_init`
+(tbl_phy_init writes to PMA), `exynos_ufs_config_unipro`
+(UNIP_DME_PACP_CNFBIT, PA_DBG_CLK_PERIOD, PA_TXTRAILINGCLOCKS),
+`exynos_ufs_config_phy_time_v`/`_cap_attr`, `exynos_ufs_line_rest_ctrl`,
+link startup, then `exynos_ufs_post_establish_connt`, `fit_aggr_timeout`
+(HCI_1US_TO_CNT_VAL at 24 MHz), `DATA_REORDER`, PRDT entry sizes 12,
+UTRL/UTMRL nexus types all ones, hibern8 exit, power-mode change and
+`fDeviceInit` before the first NOP OUT. The driver already has DME_GET;
+DME_SET (UIC 0x02) and DME_PEER_SET (0x04) helpers are the first new
+pieces. Each step is one loader+kernel cycle (~30 min with CI) and the
+log is read with `diag_from=` paging (loader boot-arg).
