@@ -229,6 +229,10 @@ static int overlaps(uint64_t a0, uint64_t a1, uint64_t b0, uint64_t b1)
  */
 #define DIAG_CHECKPOINT 0ULL
 extern char diag_trampoline[];
+/* diag_from=<hex> in the payload's command line: byte offset of the kernel log
+ * to dump from (paging through it without a kernel rebuild); ~0: the first
+ * "ufs: own:" line. */
+static uint64_t zero_diag_from = ~0ULL;
 
 static uint64_t patch_stub_slot(uint64_t win_lo, uint64_t win_hi, uint64_t stub_pa, uint64_t slide)
 {
@@ -353,11 +357,23 @@ zero_diag_c(uint64_t log_pa, uint64_t log_len, uint64_t reason, uint64_t code,
         unsigned first = row;
         uint64_t at;
 
-        row = diag_dump_from(log, log_len, 0, 10, row);
-        if ((at = diag_last(log, log_len, "ufs:")) != ~0ULL)
-            row = diag_dump_from(log, log_len, at, 10, row);
-        if ((at = diag_last(log, log_len, "panic on MPIDR")) != ~0ULL)
-            row = diag_dump_from(log, log_len, at, 8, row);
+        if (zero_diag_from != ~0ULL) {
+            row = diag_dump_from(log, log_len, zero_diag_from < log_len ? zero_diag_from : log_len, 24, row);
+        } else {
+            if ((at = diag_last(log, log_len, "ufs: own:")) != ~0ULL) {
+                /* from the FIRST own-mode line: the whole block when it is short */
+                for (uint64_t j = 0; j < at; ++j) {
+                    if (log[j] == 'u' && log[j+1] == 'f' && log[j+2] == 's' && log[j+3] == ':' &&
+                        log[j+5] == 'o' && log[j+6] == 'w' && log[j+7] == 'n') {
+                        at = j;
+                        break;
+                    }
+                }
+                row = diag_dump_from(log, log_len, at, 18, row);
+            }
+            if ((at = diag_last(log, log_len, "panic on MPIDR")) != ~0ULL)
+                row = diag_dump_from(log, log_len, at, 8, row);
+        }
         if (row == first)
             zero_fb_text(row++, "NO MATCHING LINES");
     } else {
@@ -483,6 +499,29 @@ uintptr_t zero_loader_main(uintptr_t fdt, volatile uint64_t *log, uint64_t el, u
 
     bad = payload_bad(p, re - rs);
     if (bad) { fail(row, bad, p->version); return 0; }
+    for (const char *c = p->cmdline; *c; ++c) {
+        if (c[0] == 'd' && c[1] == 'i' && c[2] == 'a' && c[3] == 'g' && c[4] == '_' &&
+            c[5] == 'f' && c[6] == 'r' && c[7] == 'o' && c[8] == 'm' && c[9] == '=') {
+            uint64_t v = 0;
+
+            for (c += 10; *c; ++c) {
+                unsigned dgt;
+
+                if (*c >= '0' && *c <= '9')
+                    dgt = (unsigned)(*c - '0');
+                else if (*c >= 'a' && *c <= 'f')
+                    dgt = (unsigned)(*c - 'a' + 10);
+                else if (*c >= 'A' && *c <= 'F')
+                    dgt = (unsigned)(*c - 'A' + 10);
+                else
+                    break;
+                v = v << 4 | dgt;
+            }
+            zero_diag_from = v;
+            zero_fb_hex(row++, "DIAG FROM", v);
+            break;
+        }
+    }
 
     {
         uint64_t win0 = p->phys_base;
